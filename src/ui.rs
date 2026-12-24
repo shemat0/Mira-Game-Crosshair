@@ -1,3 +1,4 @@
+use crate::presets::{self, Store};
 use crate::{
     model::*,
     render::*,
@@ -186,6 +187,8 @@ impl App {
                 }
             }
         }
+        // Retry on the library screen and report any failure there.
+        let _ = Store::open(&dir).and_then(|store| store.migrate());
         let mut c: Config = load(&dir.join("config.xml"))?;
         c.normalize();
         let manual = auto.then_some(c.Visible);
@@ -542,10 +545,10 @@ impl App {
                 ),
             ),
             (
-                tr("Папка с пресетами", "Presets folder"),
+                tr("Папки с пресетами", "Preset folders"),
                 tr(
-                    "Ваши прицелы хранятся в файле presets.xml.",
-                    "Your saved crosshairs are stored in presets.xml.",
+                    "Два каталога, один список в приложении.",
+                    "Two folders, one list in the app.",
                 ),
             ),
         ];
@@ -596,17 +599,29 @@ impl App {
                         self.c.English = j == 0;
                     }
                 }
-            } else if btn(
-                ui,
-                rect(786., y + 30., 156., 36.),
-                tr("Открыть папку", "Open folder"),
-                false,
-            ) {
-                if let Err(e) = std::process::Command::new("explorer.exe")
-                    .arg(&self.dir)
-                    .spawn()
+            } else {
+                for (j, label) in [tr("Обычные", "Presets"), tr("Рисунки", "Drawings")]
+                    .iter()
+                    .enumerate()
                 {
-                    self.notice = e.to_string()
+                    if btn(
+                        ui,
+                        rect(670. + j as f32 * 140., y + 30., 132., 36.),
+                        label,
+                        false,
+                    ) {
+                        if Store::open(&self.dir)
+                            .and_then(|_store| {
+                                std::process::Command::new("explorer.exe")
+                                    .arg(self.dir.join(presets::DIRS[j]))
+                                    .spawn()
+                            })
+                            .is_err()
+                        {
+                            self.notice =
+                                tr("Не удалось открыть папку", "Cannot open folder").into();
+                        }
+                    }
                 }
             }
         }
@@ -614,17 +629,33 @@ impl App {
     fn library(&mut self, ui: &mut Ui) {
         let en = self.c.English;
         let tr = |a, b| l(en, a, b);
-        let path = self.dir.join("presets.xml");
+        let failure = tr(
+            "Не удалось изменить файл. Проверьте папки и откройте вкладку заново.",
+            "File operation failed. Check both folders and reopen this tab.",
+        );
         if self.lib.is_none() {
-            match load::<Library>(&path) {
-                Ok(mut v) => {
-                    for e in &mut v.Items.Entry {
-                        e.Style.normalize()
+            match Store::open(&self.dir).and_then(|store| {
+                let migration_error = store.migrate().is_err();
+                store
+                    .list()
+                    .map(|(lib, skipped)| (lib, skipped, migration_error))
+            }) {
+                Ok((lib, skipped, failed)) => {
+                    if failed {
+                        self.notice=tr("Не все пресеты перенесены. Исходный presets.xml сохранён.","Some presets could not be migrated. The original presets.xml is intact.").into();
+                    } else if skipped {
+                        self.notice = tr(
+                            "Часть файлов пропущена. Проверьте имена, содержимое и папки.",
+                            "Some files were skipped. Check names, contents and folders.",
+                        )
+                        .into();
                     }
-                    self.lib = Some(v)
+                    self.lib = Some(lib);
+                    self.confirm = None;
+                    self.thumbs.clear();
                 }
-                Err(e) => {
-                    self.notice = e;
+                Err(_) => {
+                    self.notice = failure.into();
                     return;
                 }
             }
@@ -638,6 +669,17 @@ impl App {
                 .hint_text(tr("Название пресета", "Preset name"))
                 .desired_width(680.),
         );
+        text(
+            ui,
+            268.,
+            177.,
+            tr(
+                "До 36 символов · А–Я, A–Z, 0–9, пробел, - и _",
+                "Up to 36 characters · A–Z, А–Я, 0–9, space, - and _",
+            ),
+            13.,
+            MUTED,
+        );
         let mut dirty = false;
         if btn(
             ui,
@@ -645,11 +687,12 @@ impl App {
             tr("+  Сохранить", "+  Save"),
             true,
         ) {
-            let name = self.name.trim();
-            if name.is_empty()
-                || items
-                    .iter()
-                    .any(|e| e.Name.to_lowercase() == name.to_lowercase())
+            let name = self.name.as_str();
+            if !presets::valid(name) {
+                self.notice=tr("Недопустимое имя. Проверьте символы, крайние пробелы и системные имена Windows.","Invalid name. Check characters, surrounding spaces and reserved Windows names.").into()
+            } else if items
+                .iter()
+                .any(|e| e.Name.to_lowercase() == name.to_lowercase())
             {
                 self.notice = tr("Введите уникальное название", "Enter a unique name").into()
             } else if (self.c.Mode == 2 && self.c.Drawing.is_empty())
@@ -661,20 +704,27 @@ impl App {
                 )
                 .into()
             } else {
-                items.insert(
-                    0,
-                    Entry {
-                        Name: name.into(),
-                        Style: snapshot(&self.c),
-                    },
-                );
-                self.name.clear();
-                self.confirm = None;
-                dirty = true;
+                let style = snapshot(&self.c);
+                match Store::open(&self.dir).and_then(|store| store.put(name, &style, None)) {
+                    Ok(()) => {
+                        items.insert(
+                            0,
+                            Entry {
+                                Name: name.into(),
+                                Style: style,
+                            },
+                        );
+                        self.name.clear();
+                        self.confirm = None;
+                        self.thumbs.clear();
+                        dirty = true;
+                    }
+                    Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                        self.notice = tr("Имя файла уже занято", "Filename already in use").into()
+                    }
+                    Err(_) => self.notice = failure.into(),
+                }
             }
-        }
-        if dirty {
-            self.thumbs.clear()
         }
         if items.is_empty() {
             center(
@@ -758,8 +808,22 @@ impl App {
                 self.go(0);
                 return;
             }
+            let entry = &items[i];
+            let style = snapshot(&self.c);
+            let result = Store::open(&self.dir).and_then(|store| {
+                if kind == 1 {
+                    store.put(&entry.Name, &style, Some(entry))
+                } else {
+                    store.delete(entry)
+                }
+            });
+            if result.is_err() {
+                self.notice = failure.into();
+                self.lib = None;
+                return;
+            }
             if kind == 1 {
-                items[i].Style = snapshot(&self.c)
+                items[i].Style = style;
             } else {
                 items.remove(i);
             }
@@ -767,13 +831,7 @@ impl App {
         }
         if dirty {
             self.thumbs.clear();
-            match save(&path, self.lib.as_ref().unwrap()) {
-                Ok(()) => self.notice = tr("Изменения сохранены", "Changes saved").into(),
-                Err(e) => {
-                    self.lib = None;
-                    self.notice = e
-                }
-            }
+            self.notice = tr("Изменения сохранены", "Changes saved").into();
         }
     }
 }
@@ -897,7 +955,7 @@ mod tests {
         frame(&mut app, vec![], "settings");
         click!(290., 108.);
         assert_eq!(app.tab, 1);
-        app.name = "Mira & Русский".into();
+        app.name = "Mira Русский".into();
         click!(842., 227.);
         assert_eq!(app.lib.as_ref().unwrap().Items.Entry.len(), 1);
         frame(&mut app, vec![], "library");
@@ -905,7 +963,9 @@ mod tests {
         let saved = App::from_dir(std::ptr::null_mut(), true, true, dir.clone()).unwrap();
         assert!(saved.c.English && !saved.c.Visible && !saved.choice);
         assert_eq!(saved.c.Drawing, before);
-        let library: Library = load(&dir.join("presets.xml")).unwrap();
+        assert!(dir.join("Drawings/Mira Русский.mira").is_file());
+        let (library, skipped) = Store::open(&dir).unwrap().list().unwrap();
+        assert!(!skipped);
         assert_eq!(library.Items.Entry[0].Style.Drawing, before);
         std::fs::remove_dir_all(dir.parent().unwrap()).unwrap();
     }

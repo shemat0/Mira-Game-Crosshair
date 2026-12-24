@@ -240,6 +240,33 @@ impl Config {
     pub fn normalize(&mut self) {
         self.Mode = self.Mode.clamp(0, 3);
         self.Monitor = self.Monitor.max(0);
+        for n in [
+            &mut self.Length,
+            &mut self.Vertical,
+            &mut self.OuterLength,
+            &mut self.OuterVertical,
+        ] {
+            *n = (*n).clamp(1, 40)
+        }
+        for n in [&mut self.Width, &mut self.OuterWidth] {
+            *n = (*n).clamp(1, 16)
+        }
+        for n in [
+            &mut self.InnerAlpha,
+            &mut self.OuterAlpha,
+            &mut self.DotAlpha,
+            &mut self.RingAlpha,
+            &mut self.EdgeAlpha,
+        ] {
+            *n = (*n).clamp(0, 100)
+        }
+        self.Gap = self.Gap.clamp(0, 30);
+        self.OuterGap = self.OuterGap.clamp(0, 48);
+        self.Diameter = self.Diameter.clamp(1, 36);
+        self.Radius = self.Radius.clamp(2, 60);
+        self.Rim = self.Rim.clamp(1, 14);
+        self.Angle = self.Angle.clamp(0, 180);
+        self.OuterAngle = self.OuterAngle.clamp(0, 180);
         self.Background = self.Background.clamp(0, 2);
         self.Zoom = self.Zoom.clamp(1, 8);
         self.Alpha = self.Alpha.clamp(0, 100);

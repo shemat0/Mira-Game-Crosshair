@@ -1,4 +1,4 @@
-# Crosshair Mira 0.3.0-beta.1
+# Crosshair Mira 0.3.0-beta.2
 
 **English** · [Русский](README.ru.md)
 
@@ -16,7 +16,7 @@ Press **Ctrl + Alt + H** to hide or show the crosshair. Click the shortcut at th
 
 ## App settings
 
-Click the gear at the top center of the editor. Choose English or Russian to switch immediately. **Open folder** opens the directory containing your presets.
+Click the gear at the top center of the editor. Choose English or Russian to switch immediately. **Presets** and **Drawings** open the two local preset folders.
 
 **Start with Windows** is off by default. When enabled, Mira starts minimized when you sign in, using your last language without showing the language prompt. Enable **Start with the crosshair hidden** to keep the overlay off until you toggle it. This option applies only to automatic startup. If you move the executable, enable startup again from its new location.
 
@@ -40,7 +40,16 @@ Click **Save preset**, enter a name and click **Save**. Applying a preset keeps 
 The beta stores settings and presets in `%LOCALAPPDATA%\CrosshairMira`. On first launch it copies existing data from `%LOCALAPPDATA%\MiraCrosshair` without changing the original files. Community and Workshop are still in development. The app does not contact a server.
 
 
-Mira backs up existing files as `config.before-rust.xml` and `presets.before-rust.xml` during migration. Both versions use the same data folder. To restore the older settings, close Mira, keep a separate copy of the current XML files and copy the backups to `config.xml` and `presets.xml`.
+### Preset files
+
+The Presets tab combines two directories under %LOCALAPPDATA%\CrosshairMira. Settings has a button for each.
+
+- **Presets** stores Simple, Advanced and imported image crosshairs.
+- **Drawings** stores crosshairs made in Draw mode.
+
+Each preset has its own file. For example, Mint 2 is saved as Mint 2.mira. Use up to 36 English or Russian letters, digits, internal spaces, hyphens and underscores. Windows device names and case-insensitive duplicates across both folders are blocked. Updating a preset after changing its type moves the file to the appropriate directory.
+
+Mira migrates presets from presets.xml once, assigning numbered names to invalid or duplicate entries and preserving the original file. Back up both folders to keep new presets. Reopen the tab after changing files manually. Mira skips damaged or unsupported files. The size limits are 8 MiB per file and 256 MiB for the combined list.
 
 ## Build
 
@@ -48,4 +57,4 @@ On Windows x64, install stable Rust (MSVC), Visual Studio Build Tools with C++ s
 
 SHA-256 of the included executable
 
-`d5d97c02f747d710b49c8b394a8ea94c07b0a3cd660af30d4230d0d585b7577d`
+`a3e463fa6ba04902f5346cf15469493b6aa34306c7440c4f5bc20515014074e8`
