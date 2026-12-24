@@ -1,0 +1,912 @@
+use crate::{
+    model::*,
+    render::*,
+    win::{self, Screen},
+};
+use egui::*;
+use image::RgbaImage;
+use std::path::PathBuf;
+use windows_sys::Win32::Foundation::HWND;
+mod editor;
+mod paint;
+use paint::Canvas;
+const BG: Color32 = Color32::from_rgb(16, 18, 22);
+const PANEL: Color32 = Color32::from_rgb(25, 28, 34);
+const TILE: Color32 = Color32::from_rgb(37, 41, 49);
+const MUTED: Color32 = Color32::from_rgb(175, 186, 200);
+const MINT: Color32 = Color32::from_rgb(94, 242, 186);
+const ACTIVE: Color32 = Color32::from_rgb(32, 62, 55);
+const WHITE: Color32 = Color32::from_rgb(238, 242, 247);
+fn l(en: bool, r: &'static str, e: &'static str) -> &'static str {
+    if en { e } else { r }
+}
+pub fn style(ctx: &Context) {
+    let mut s = (*ctx.global_style()).clone();
+    s.visuals = Visuals::dark();
+    s.visuals.panel_fill = BG;
+    s.visuals.window_fill = PANEL;
+    s.visuals.extreme_bg_color = TILE;
+    s.visuals.selection.bg_fill = ACTIVE;
+    s.visuals.widgets.active.bg_fill = MINT;
+    s.visuals.widgets.hovered.bg_fill = MINT;
+    s.visuals.widgets.inactive.bg_fill = Color32::from_rgb(64, 73, 84);
+    s.visuals.widgets.inactive.bg_stroke = Stroke::new(1_f32, MINT);
+    s.spacing.slider_width = 190.;
+    s.animation_time = 0.;
+    s.visuals.override_text_color = Some(WHITE);
+    ctx.set_global_style(s);
+    let mut fonts = FontDefinitions::default();
+    if let Ok(data) = std::fs::read(
+        std::path::Path::new(&std::env::var_os("WINDIR").unwrap_or_default())
+            .join("Fonts/segoeui.ttf"),
+    ) {
+        fonts
+            .font_data
+            .insert("segoe".into(), FontData::from_owned(data).into());
+        fonts
+            .families
+            .get_mut(&FontFamily::Proportional)
+            .unwrap()
+            .insert(0, "segoe".into());
+    }
+    ctx.set_fonts(fonts);
+}
+fn rect(x: f32, y: f32, w: f32, h: f32) -> Rect {
+    Rect::from_min_size(pos2(x, y), vec2(w, h))
+}
+fn text(ui: &Ui, x: f32, y: f32, s: &str, size: f32, color: Color32) {
+    ui.painter().text(
+        pos2(x, y),
+        Align2::LEFT_CENTER,
+        s,
+        FontId::proportional(size),
+        color,
+    );
+}
+fn center(ui: &Ui, r: Rect, s: &str, size: f32, color: Color32) {
+    ui.painter().text(
+        r.center(),
+        Align2::CENTER_CENTER,
+        s,
+        FontId::proportional(size),
+        color,
+    );
+}
+fn card(ui: &Ui, r: Rect) {
+    ui.painter().rect_filled(r, 13., PANEL);
+    ui.painter()
+        .rect_stroke(r, 13., Stroke::new(1.0f32, TILE), StrokeKind::Inside);
+}
+fn hit(ui: &Ui, r: Rect) -> Response {
+    ui.interact(
+        r,
+        ui.id().with((r.min.x as i32, r.min.y as i32)),
+        Sense::click(),
+    )
+    .on_hover_cursor(CursorIcon::PointingHand)
+}
+fn btn(ui: &Ui, r: Rect, s: &str, on: bool) -> bool {
+    let b = hit(ui, r);
+    ui.painter().rect_filled(
+        r,
+        7.,
+        if on {
+            ACTIVE
+        } else if b.hovered() {
+            Color32::from_rgb(50, 60, 69)
+        } else {
+            TILE
+        },
+    );
+    if on {
+        ui.painter().rect_stroke(
+            r,
+            7.,
+            Stroke::new(1.0f32, Color32::from_rgb(57, 120, 97)),
+            StrokeKind::Inside,
+        );
+    }
+    center(ui, r, s, 14., if on { MINT } else { WHITE });
+    b.clicked()
+}
+fn line(ui: &Ui, x: f32, y: f32, w: f32) {
+    ui.painter()
+        .hline(x..=x + w, y, Stroke::new(1.0f32, Color32::from_gray(52)));
+}
+fn logo(ui: &Ui, p: Pos2) {
+    let st = Stroke::new(2.4f32, MINT);
+    ui.painter().circle_stroke(p, 12., st);
+    ui.painter().circle_filled(p, 2., MINT);
+    for v in [Vec2::X, Vec2::Y, -Vec2::X, -Vec2::Y] {
+        ui.painter().line_segment([p + v * 6., p + v * 18.], st);
+    }
+}
+fn texture(ui: &Ui, p: &tiny_skia::Pixmap) -> TextureHandle {
+    ui.ctx().load_texture(
+        "sight",
+        ColorImage::from_rgba_premultiplied([p.width() as _, p.height() as _], p.data()),
+        TextureOptions::NEAREST,
+    )
+}
+fn drawtex(ui: &Ui, t: &TextureHandle, r: Rect, scale: f32) {
+    let size = t.size_vec2() * scale;
+    ui.painter_at(r).image(
+        t.id(),
+        Rect::from_center_size(r.center(), size),
+        rect(0., 0., 1., 1.),
+        Color32::WHITE,
+    );
+}
+pub struct App {
+    hwnd: HWND,
+    dir: PathBuf,
+    pub c: Config,
+    pub choice: bool,
+    pub quit: bool,
+    pub capture: bool,
+    pub moving: bool,
+    pub screens: Vec<Screen>,
+    pub hot: i32,
+    pub tried: bool,
+    tab: i32,
+    page: i32,
+    startup: i32,
+    manual: Option<bool>,
+    position: Option<(i32, i32)>,
+    move_start: (i32, i32),
+    name: String,
+    notice: String,
+    lib: Option<Library>,
+    confirm: Option<(usize, bool)>,
+    preview: Option<(Config, TextureHandle)>,
+    icons: Vec<TextureHandle>,
+    thumbs: Vec<TextureHandle>,
+    canvas: Canvas,
+    photo: Option<RgbaImage>,
+    saved: Option<Config>,
+}
+impl App {
+    pub fn new(hwnd: HWND, auto: bool, hidden: bool) -> Result<Self, String> {
+        Self::from_dir(hwnd, auto, hidden, data_dir())
+    }
+    fn from_dir(hwnd: HWND, auto: bool, hidden: bool, dir: PathBuf) -> Result<Self, String> {
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        for f in ["config.xml", "presets.xml"] {
+            let path = dir.join(f);
+            if !path.exists() {
+                let old = dir.parent().unwrap().join("MiraCrosshair").join(f);
+                if old.is_file() {
+                    std::fs::copy(old, &path).map_err(|e| e.to_string())?;
+                }
+            }
+            if path.exists() {
+                let backup = path.with_extension("before-rust.xml");
+                if !backup.exists() {
+                    std::fs::copy(&path, backup).map_err(|e| e.to_string())?;
+                }
+            }
+        }
+        let mut c: Config = load(&dir.join("config.xml"))?;
+        c.normalize();
+        let manual = auto.then_some(c.Visible);
+        if auto {
+            c.Visible = !hidden
+        }
+        Ok(Self {
+            hwnd,
+            dir,
+            c,
+            choice: !auto,
+            quit: false,
+            capture: false,
+            moving: false,
+            screens: win::screens(),
+            hot: 0,
+            tried: false,
+            tab: 0,
+            page: 0,
+            startup: win::startup(),
+            manual,
+            position: None,
+            move_start: (0, 0),
+            name: String::new(),
+            notice: String::new(),
+            lib: None,
+            confirm: None,
+            preview: None,
+            icons: vec![],
+            thumbs: vec![],
+            canvas: Canvas::default(),
+            photo: None,
+            saved: None,
+        })
+    }
+    pub fn monitor(&self) -> Screen {
+        self.screens
+            .get(self.c.Monitor as usize)
+            .copied()
+            .unwrap_or(self.screens[0])
+    }
+    pub fn clamp_position(&mut self) {
+        if self.c.Monitor as usize >= self.screens.len() {
+            self.c.Monitor = 0
+        }
+        let m = self.monitor();
+        self.c.X = self.c.X.clamp(-m.w / 2, (m.w - 1) / 2);
+        self.c.Y = self.c.Y.clamp(-m.h / 2, (m.h - 1) / 2);
+    }
+    pub fn free_ui(&mut self) {
+        self.icons.clear();
+        self.thumbs.clear();
+        self.preview = None;
+        self.canvas.release(&mut self.c);
+        self.photo = None;
+        self.lib = None;
+    }
+    pub fn save(&mut self) {
+        if self.choice {
+            return;
+        }
+        let mut c = self.c.clone();
+        if let Some(v) = self.manual {
+            c.Visible = v
+        }
+        if let Some((x, y)) = self.position {
+            c.X = x;
+            c.Y = y
+        }
+        if self.saved.as_ref() == Some(&c) {
+            return;
+        }
+        match save(&self.dir.join("config.xml"), &c) {
+            Ok(()) => self.saved = Some(c),
+            Err(e) => self.notice = e,
+        }
+    }
+    pub fn raster(&mut self) -> tiny_skia::Pixmap {
+        if self.c.Mode == 2 {
+            self.canvas.ensure(&self.c);
+            render(&self.c, self.canvas.image.as_ref(), 1.)
+        } else {
+            if self.c.Mode == 3 && self.photo.is_none() {
+                self.photo = decode(&self.c.Picture)
+            }
+            render(&self.c, self.photo.as_ref(), 1.)
+        }
+    }
+    pub fn finish_move(&mut self, commit: bool) {
+        if !commit {
+            (self.c.X, self.c.Y) = self.move_start
+        }
+        self.moving = false;
+    }
+    pub fn shortcut(&mut self, key: i32, m: Modifiers) {
+        if key == 27 {
+            self.capture = false;
+            return;
+        }
+        if matches!(key, 16..=18 | 91 | 92) {
+            return;
+        }
+        let flags = m.alt as i32 + 2 * m.ctrl as i32 + 4 * m.shift as i32;
+        if flags == 0 && !(112..=135).contains(&key) {
+            return;
+        }
+        self.capture = false;
+        if self.hot != 0 && (flags, key) == (self.c.Mods, self.c.Vk) {
+            return;
+        }
+        if let Some(id) = win::bind(self.hwnd, self.hot, flags, key) {
+            self.hot = id;
+            self.c.Mods = flags;
+            self.c.Vk = key;
+            self.notice.clear()
+        } else {
+            self.notice = l(self.c.English, "Сочетание занято", "Shortcut unavailable").into()
+        }
+    }
+    fn go(&mut self, tab: i32) {
+        self.tab = tab;
+        self.confirm = None;
+        self.capture = false;
+        self.notice.clear();
+        if tab != 1 {
+            self.lib = None;
+            self.thumbs.clear();
+        }
+    }
+    pub fn show(&mut self, ui: &mut Ui) {
+        let en = self.c.English;
+        let tr = |a, b| l(en, a, b);
+        ui.painter().rect_filled(ui.max_rect(), 0., BG);
+        if self.choice {
+            logo(ui, pos2(162., 39.));
+            text(ui, 189., 39., "Crosshair Mira", 16., MINT);
+            center(ui, rect(0., 68., 450., 36.), "Choose language", 26., WHITE);
+            center(ui, rect(0., 106., 450., 22.), "Выберите язык", 16., MUTED);
+            for (i, t) in ["English", "Русский"].iter().enumerate() {
+                if btn(ui, rect(31. + i as f32 * 200., 151., 188., 55.), t, true) {
+                    self.c.English = i == 0;
+                    self.choice = false;
+                }
+            }
+            if ui.input(|i| i.key_pressed(Key::Escape)) {
+                self.quit = true
+            }
+            return;
+        }
+        logo(ui, pos2(48., 46.));
+        text(ui, 76., 45., "Crosshair Mira", 25., WHITE);
+        text(ui, 248., 47., "BETA", 12., MINT);
+        let gear = rect(488., 25., 44., 40.);
+        if btn(ui, gear, "", self.tab == 4) {
+            self.go(if self.tab == 4 { 0 } else { 4 })
+        }
+        let col = if self.tab == 4 { MINT } else { WHITE };
+        ui.painter()
+            .circle_stroke(gear.center(), 7., Stroke::new(2.0f32, col));
+        for i in 0..8 {
+            let v = Vec2::angled(i as f32 * std::f32::consts::FRAC_PI_4);
+            ui.painter().line_segment(
+                [gear.center() + v * 7., gear.center() + v * 10.],
+                Stroke::new(3.0f32, col),
+            );
+        }
+        if btn(
+            ui,
+            rect(808., 26., 182., 38.),
+            if self.c.Visible {
+                tr("●   Прицел включён", "●   Crosshair on")
+            } else {
+                tr("○   Прицел выключен", "○   Crosshair off")
+            },
+            self.c.Visible,
+        ) {
+            self.c.Visible = !self.c.Visible
+        }
+        let labels = [
+            tr("Настройка прицела", "Crosshair settings"),
+            tr("Пресеты", "Presets"),
+            tr("Прицелы сообщества   WIP", "Community crosshairs   WIP"),
+            tr("Прицелы мастерской   WIP", "Workshop crosshairs   WIP"),
+        ];
+        let mut order = [0usize, 1, 2, 3];
+        order.sort_by_key(|&n| -((n as i32 - self.tab).abs()));
+        for n in order {
+            let active = self.tab == n as i32;
+            let x = [30., 212., 332., 558.][n];
+            let w = [218., 156., 262., 234.][n];
+            let y = if active { 82. } else { 88. };
+            let r = rect(x, y, w, 122. - y);
+            let b = hit(ui, r);
+            let points = vec![
+                pos2(x, 122.),
+                pos2(x + 7., y + 7.),
+                pos2(x + 11., y + 2.),
+                pos2(x + 18., y),
+                pos2(x + w - 18., y),
+                pos2(x + w - 11., y + 2.),
+                pos2(x + w - 7., y + 7.),
+                pos2(x + w, 122.),
+            ];
+            ui.painter().add(Shape::convex_polygon(
+                points,
+                if active {
+                    ACTIVE
+                } else if b.hovered() {
+                    TILE
+                } else {
+                    PANEL
+                },
+                Stroke::new(1.0f32, if active { MINT } else { Color32::from_gray(69) }),
+            ));
+            center(
+                ui,
+                r.translate(vec2((n as i32 - self.tab).signum() as f32 * 14., 0.)),
+                labels[n],
+                14.,
+                if active { MINT } else { MUTED },
+            );
+            if b.clicked() {
+                self.go(n as i32)
+            }
+        }
+        if self.tab != 1
+            && self.tab != 4
+            && btn(
+                ui,
+                rect(820., 82., 170., 38.),
+                tr("+   Сохранить пресет", "+   Save preset"),
+                true,
+            )
+        {
+            self.go(1)
+        }
+        if self.tab != 0 {
+            card(ui, rect(30., 136., 960., 568.))
+        }
+        match self.tab {
+            0 => self.editor(ui),
+            1 => self.library(ui),
+            4 => self.settings(ui),
+            _ => {
+                center(
+                    ui,
+                    rect(30., 375., 960., 40.),
+                    labels[self.tab as usize],
+                    24.,
+                    WHITE,
+                );
+                center(
+                    ui,
+                    rect(30., 424., 960., 30.),
+                    tr("Раздел в разработке", "Coming soon"),
+                    16.,
+                    MINT,
+                );
+            }
+        }
+        let hot = if self.capture {
+            tr("Нажмите сочетание…", "Press shortcut…").to_string()
+        } else if self.hot == 0 {
+            tr("Назначить сочетание", "Set shortcut").to_string()
+        } else {
+            format!(
+                "{}{}{}{}",
+                if self.c.Mods & 2 != 0 { "Ctrl + " } else { "" },
+                if self.c.Mods & 1 != 0 { "Alt + " } else { "" },
+                if self.c.Mods & 4 != 0 { "Shift + " } else { "" },
+                win::key_name(self.c.Vk)
+            )
+        };
+        if btn(ui, rect(30., 720., 188., 34.), &hot, self.capture) {
+            self.capture = !self.capture;
+            self.notice.clear()
+        }
+        let hint = if self.capture {
+            tr(
+                "Ctrl, Alt или Shift + клавиша либо F1–F24   ·   Esc — отмена",
+                "Ctrl, Alt or Shift + key or F1–F24   ·   Esc to cancel",
+            )
+        } else if self.hot == 0 && self.tried {
+            tr(
+                "Сочетание занято. Выберите другое.",
+                "Shortcut unavailable. Choose another.",
+            )
+        } else {
+            tr(
+                "Скрыть / показать прицел   ·   Нажмите для замены",
+                "Toggle crosshair   ·   Click the shortcut to change it",
+            )
+        };
+        text(ui, 232., 737., hint, 13., MUTED);
+        if self.tab == 0
+            && btn(
+                ui,
+                rect(808., 720., 182., 34.),
+                tr("Сбросить настройки", "Reset settings"),
+                false,
+            )
+        {
+            self.c.apply(Config::default());
+            self.page = 0
+        }
+        if !self.notice.is_empty() {
+            text(ui, 32., 777., &self.notice, 14., MINT);
+        }
+        if self.position.is_some() {
+            self.position_window(ui);
+        }
+    }
+    fn settings(&mut self, ui: &mut Ui) {
+        let en = self.c.English;
+        let tr = |a, b| l(en, a, b);
+        text(
+            ui,
+            72.,
+            190.,
+            tr("Настройки приложения", "App settings"),
+            25.,
+            WHITE,
+        );
+        let rows = [
+            (
+                tr("Автозапуск с Windows", "Start with Windows"),
+                tr(
+                    "Открывать редактор свёрнутым при входе в Windows.",
+                    "Start the editor minimized when you sign in.",
+                ),
+            ),
+            (
+                tr(
+                    "Запускать со скрытым прицелом",
+                    "Start with the crosshair hidden",
+                ),
+                if self.startup == 0 {
+                    tr(
+                        "Сначала включите автозапуск.",
+                        "Enable automatic startup first.",
+                    )
+                } else {
+                    tr(
+                        "Показать прицел можно горячей клавишей.",
+                        "Use the shortcut to show the crosshair.",
+                    )
+                },
+            ),
+            (
+                tr("Язык интерфейса", "Language"),
+                tr(
+                    "При автозапуске используется последний выбор.",
+                    "Automatic startup uses your last choice.",
+                ),
+            ),
+            (
+                tr("Папка с пресетами", "Presets folder"),
+                tr(
+                    "Ваши прицелы хранятся в файле presets.xml.",
+                    "Your saved crosshairs are stored in presets.xml.",
+                ),
+            ),
+        ];
+        for (i, (a, b)) in rows.iter().enumerate() {
+            let y = 225. + i as f32 * 98.;
+            line(ui, 72., y, 876.);
+            let enabled = i != 1 || self.startup != 0;
+            text(
+                ui,
+                74.,
+                y + 34.,
+                a,
+                17.,
+                if enabled { WHITE } else { MUTED },
+            );
+            text(ui, 74., y + 60., b, 14., MUTED);
+            if i < 2 {
+                let on = self.startup > i as i32;
+                let r = rect(884., y + 33., 56., 29.);
+                ui.painter()
+                    .rect_filled(r, 15., if on { MINT } else { TILE });
+                ui.painter().circle_filled(
+                    pos2(if on { 925. } else { 899. }, y + 47.5),
+                    10.,
+                    if on { BG } else { MUTED },
+                );
+                if enabled && hit(ui, r).clicked() {
+                    let state = if i == 0 {
+                        if on { 0 } else { 1 }
+                    } else if on {
+                        1
+                    } else {
+                        2
+                    };
+                    if let Err(e) = win::set_startup(state) {
+                        self.notice = e.to_string()
+                    }
+                    self.startup = win::startup();
+                }
+            } else if i == 2 {
+                for (j, label) in ["English", "Русский"].iter().enumerate() {
+                    if btn(
+                        ui,
+                        rect(730. + j as f32 * 108., y + 30., 103., 36.),
+                        label,
+                        en == (j == 0),
+                    ) {
+                        self.c.English = j == 0;
+                    }
+                }
+            } else if btn(
+                ui,
+                rect(786., y + 30., 156., 36.),
+                tr("Открыть папку", "Open folder"),
+                false,
+            ) {
+                if let Err(e) = std::process::Command::new("explorer.exe")
+                    .arg(&self.dir)
+                    .spawn()
+                {
+                    self.notice = e.to_string()
+                }
+            }
+        }
+    }
+    fn library(&mut self, ui: &mut Ui) {
+        let en = self.c.English;
+        let tr = |a, b| l(en, a, b);
+        let path = self.dir.join("presets.xml");
+        if self.lib.is_none() {
+            match load::<Library>(&path) {
+                Ok(mut v) => {
+                    for e in &mut v.Items.Entry {
+                        e.Style.normalize()
+                    }
+                    self.lib = Some(v)
+                }
+                Err(e) => {
+                    self.notice = e;
+                    return;
+                }
+            }
+        }
+        let items = &mut self.lib.as_mut().unwrap().Items.Entry;
+        text(ui, 62., 176., tr("Мои пресеты", "My presets"), 23., WHITE);
+        ui.place(
+            rect(62., 210., 690., 36.),
+            TextEdit::singleline(&mut self.name)
+                .char_limit(36)
+                .hint_text(tr("Название пресета", "Preset name"))
+                .desired_width(680.),
+        );
+        let mut dirty = false;
+        if btn(
+            ui,
+            rect(766., 210., 186., 36.),
+            tr("+  Сохранить", "+  Save"),
+            true,
+        ) {
+            let name = self.name.trim();
+            if name.is_empty()
+                || items
+                    .iter()
+                    .any(|e| e.Name.to_lowercase() == name.to_lowercase())
+            {
+                self.notice = tr("Введите уникальное название", "Enter a unique name").into()
+            } else if (self.c.Mode == 2 && self.c.Drawing.is_empty())
+                || (self.c.Mode == 3 && self.c.Picture.is_empty())
+            {
+                self.notice = tr(
+                    "Сначала добавьте рисунок или картинку",
+                    "Draw or load an image first",
+                )
+                .into()
+            } else {
+                items.insert(
+                    0,
+                    Entry {
+                        Name: name.into(),
+                        Style: snapshot(&self.c),
+                    },
+                );
+                self.name.clear();
+                self.confirm = None;
+                dirty = true;
+            }
+        }
+        if dirty {
+            self.thumbs.clear()
+        }
+        if items.is_empty() {
+            center(
+                ui,
+                rect(60., 395., 900., 45.),
+                tr(
+                    "Здесь появятся сохранённые прицелы",
+                    "Your saved crosshairs will appear here",
+                ),
+                16.,
+                MUTED,
+            );
+        }
+        let mut action = None;
+        let mut child = ui.new_child(UiBuilder::new().max_rect(rect(62., 265., 894., 422.)));
+        ScrollArea::vertical().show(&mut child, |u| {
+            for (i, e) in items.iter().enumerate() {
+                let (r, _) = u.allocate_exact_size(vec2(870., 67.), Sense::hover());
+                if self.thumbs.len() <= i {
+                    let a = &e.Style;
+                    let art = if a.Mode == 2 {
+                        decode(&a.Drawing)
+                    } else {
+                        decode(&a.Picture)
+                    };
+                    let zoom = if a.Mode >= 2 {
+                        44. / a.ArtSize as f32
+                    } else {
+                        (21. / (bounds(a).1 * a.Scale as f32 / 100.).max(1.)).min(2.)
+                    };
+                    self.thumbs.push(texture(u, &render(a, art.as_ref(), zoom)));
+                }
+                u.painter().rect_filled(r, 8., TILE);
+                drawtex(
+                    u,
+                    &self.thumbs[i],
+                    rect(r.left() + 6., r.top() + 5., 57., 57.),
+                    1.,
+                );
+                text(u, r.left() + 75., r.center().y, &e.Name, 15., WHITE);
+                let y = r.top() + 15.;
+                if let Some((j, delete)) = self.confirm.filter(|v| v.0 == i) {
+                    text(
+                        u,
+                        485.,
+                        y + 17.,
+                        if delete {
+                            tr("Удалить?", "Delete?")
+                        } else {
+                            tr("Заменить?", "Replace?")
+                        },
+                        15.,
+                        MINT,
+                    );
+                    if btn(u, rect(695., y, 105., 35.), tr("Да", "Yes"), true) {
+                        action = Some((j, if delete { 2 } else { 1 }));
+                        self.confirm = None
+                    }
+                    if btn(u, rect(808., y, 105., 35.), tr("Отмена", "Cancel"), false) {
+                        self.confirm = None
+                    }
+                } else {
+                    if btn(u, rect(578., y, 105., 35.), tr("Применить", "Apply"), true) {
+                        action = Some((i, 0))
+                    }
+                    if btn(u, rect(695., y, 105., 35.), tr("Обновить", "Update"), false) {
+                        self.confirm = Some((i, false))
+                    }
+                    if btn(u, rect(808., y, 105., 35.), tr("Удалить", "Delete"), false) {
+                        self.confirm = Some((i, true))
+                    }
+                }
+            }
+        });
+        if let Some((i, kind)) = action {
+            if kind == 0 {
+                self.c.apply(items[i].Style.clone());
+                self.page = 0;
+                self.canvas = Canvas::default();
+                self.photo = None;
+                self.go(0);
+                return;
+            }
+            if kind == 1 {
+                items[i].Style = snapshot(&self.c)
+            } else {
+                items.remove(i);
+            }
+            dirty = true;
+        }
+        if dirty {
+            self.thumbs.clear();
+            match save(&path, self.lib.as_ref().unwrap()) {
+                Ok(()) => self.notice = tr("Изменения сохранены", "Changes saved").into(),
+                Err(e) => {
+                    self.lib = None;
+                    self.notice = e
+                }
+            }
+        }
+    }
+}
+fn snapshot(c: &Config) -> Config {
+    let mut a = c.clone();
+    if c.Mode != 2 {
+        a.Drawing.clear()
+    }
+    if c.Mode != 3 {
+        a.Picture.clear()
+    }
+    a
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn legacy_xml() {
+        let config:Config=quick_xml::de::from_str(r#"<Config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><Canvas><Width>129</Width></Canvas><Scale>250</Scale><Length>10</Length><X>-19</X><Visible>false</Visible></Config>"#).unwrap();
+        assert_eq!(config.Scale, 250.);
+        assert_eq!(config.X, -19);
+        assert!(!config.Visible);
+        assert_eq!(config.Canvas.Width, 129);
+        let xml = quick_xml::se::to_string(&config).unwrap();
+        assert_eq!(config, quick_xml::de::from_str(&xml).unwrap());
+        let lib:Library=quick_xml::de::from_str("<Library><Items><Entry><Name>Прицел &amp; X</Name><Style><Mode>1</Mode></Style></Entry></Items></Library>").unwrap();
+        assert_eq!(lib.Items.Entry[0].Name, "Прицел & X");
+        assert_eq!(lib.Items.Entry[0].Style.Mode, 1);
+    }
+    #[test]
+    fn sizes() {
+        let mut c = Config::default();
+        assert_eq!(bounds(&c).0, 30.);
+        c.Mode = 1;
+        assert_eq!(bounds(&c).0, 54.);
+        c.OuterSplit = true;
+        c.OuterVertical = 37;
+        assert_eq!(bounds(&c).0, 116.);
+        c.Scale = 1024.;
+        assert!(render(&c, None, 1.).width() >= 1188);
+        for i in 0..6 {
+            let p = render(&preset(i), None, 1.);
+            assert!(p.data().iter().any(|b| *b > 0));
+        }
+    }
+    #[test]
+    fn render_and_input() {
+        use egui_software_backend::*;
+        let dir = std::env::temp_dir()
+            .join(format!("mira-test-{}", std::process::id()))
+            .join("config");
+        let mut app = App::from_dir(std::ptr::null_mut(), false, false, dir.clone()).unwrap();
+        let ctx = Context::default();
+        style(&ctx);
+        let mut renderer = EguiSoftwareRender::new(ColorFieldOrder::Rgba);
+        let mut data = vec![[0u8; 4]; 1020 * 804];
+        let mut frame = |app: &mut App, events: Vec<Event>, name: &str| {
+            let raw = RawInput {
+                events,
+                screen_rect: Some(rect(0., 0., 1020., 804.)),
+                ..Default::default()
+            };
+            let out = ctx.run_ui(raw, |ui| app.show(ui));
+            let prim = ctx.tessellate(out.shapes, 1.);
+            renderer.render(
+                &mut BufferMutRef::new(&mut data, 1020, 804),
+                &prim,
+                &out.textures_delta,
+                1.,
+            );
+            if !name.is_empty() && std::env::var_os("MIRA_SNAPSHOTS").is_some() {
+                image::save_buffer(
+                    format!("target/{name}.png"),
+                    data.as_flattened(),
+                    1020,
+                    804,
+                    image::ColorType::Rgba8,
+                )
+                .unwrap();
+            }
+        };
+        macro_rules! click {
+            ($x:expr,$y:expr) => {{
+                let pos = pos2($x, $y);
+                frame(&mut app, vec![Event::PointerMoved(pos)], "");
+                for pressed in [true, false] {
+                    frame(
+                        &mut app,
+                        vec![Event::PointerButton {
+                            pos,
+                            pressed,
+                            button: PointerButton::Primary,
+                            modifiers: Default::default(),
+                        }],
+                        "",
+                    );
+                }
+                frame(&mut app, vec![], "");
+            }};
+        }
+        frame(&mut app, vec![], "choose");
+        click!(300., 180.);
+        assert!(!app.choice && !app.c.English);
+        frame(&mut app, vec![], "simple");
+        click!(658., 175.);
+        assert_eq!(app.c.Mode, 1);
+        frame(&mut app, vec![], "advanced");
+        click!(777., 175.);
+        assert_eq!(app.c.Mode, 2);
+        click!(620., 445.);
+        click!(692., 501.);
+        let before = app.c.Drawing.clone();
+        let img = decode(&before).unwrap();
+        assert_eq!(img.pixels().filter(|v| v[3] > 0).count(), 2);
+        frame(&mut app, vec![], "draw");
+        click!(505., 40.);
+        assert_eq!(app.tab, 4);
+        click!(782., 452.);
+        assert!(app.c.English);
+        frame(&mut app, vec![], "settings");
+        click!(290., 108.);
+        assert_eq!(app.tab, 1);
+        app.name = "Mira & Русский".into();
+        click!(842., 227.);
+        assert_eq!(app.lib.as_ref().unwrap().Items.Entry.len(), 1);
+        frame(&mut app, vec![], "library");
+        app.save();
+        let saved = App::from_dir(std::ptr::null_mut(), true, true, dir.clone()).unwrap();
+        assert!(saved.c.English && !saved.c.Visible && !saved.choice);
+        assert_eq!(saved.c.Drawing, before);
+        let library: Library = load(&dir.join("presets.xml")).unwrap();
+        assert_eq!(library.Items.Entry[0].Style.Drawing, before);
+        std::fs::remove_dir_all(dir.parent().unwrap()).unwrap();
+    }
+}

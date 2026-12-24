@@ -1,0 +1,281 @@
+#![allow(non_snake_case)]
+use base64::{Engine, engine::general_purpose::STANDARD};
+use image::RgbaImage;
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct CanvasPrefs {
+    pub Width: i32,
+    pub Height: i32,
+    pub Zoom: i32,
+    pub Background: i32,
+    pub Grid: bool,
+    pub Axes: bool,
+    pub Huge: bool,
+}
+impl Default for CanvasPrefs {
+    fn default() -> Self {
+        Self {
+            Width: 65,
+            Height: 65,
+            Zoom: 1,
+            Background: 0,
+            Grid: false,
+            Axes: true,
+            Huge: false,
+        }
+    }
+}
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Config {
+    pub English: bool,
+    pub Canvas: CanvasPrefs,
+    pub Length: i32,
+    pub Gap: i32,
+    pub Width: i32,
+    pub Angle: i32,
+    pub Diameter: i32,
+    pub Radius: i32,
+    pub Rim: i32,
+    pub Alpha: i32,
+    pub Outline: i32,
+    pub Monitor: i32,
+    pub Background: i32,
+    pub Zoom: i32,
+    pub Lines: bool,
+    pub Dot: bool,
+    pub Ring: bool,
+    pub Round: bool,
+    pub Top: bool,
+    pub Visible: bool,
+    pub Color: String,
+    pub Mode: i32,
+    pub X: i32,
+    pub Y: i32,
+    pub Vertical: i32,
+    pub InnerAlpha: i32,
+    pub OuterAlpha: i32,
+    pub OuterLength: i32,
+    pub OuterVertical: i32,
+    pub OuterWidth: i32,
+    pub OuterGap: i32,
+    pub OuterAngle: i32,
+    pub DotAlpha: i32,
+    pub RingAlpha: i32,
+    pub EdgeAlpha: i32,
+    pub ArtSize: i32,
+    pub ArtAngle: i32,
+    pub Outer: bool,
+    pub OuterTop: bool,
+    pub OuterRound: bool,
+    pub Square: bool,
+    pub Split: bool,
+    pub OuterSplit: bool,
+    pub OuterColor: String,
+    pub EdgeColor: String,
+    pub Drawing: String,
+    pub Picture: String,
+    pub Scale: f64,
+    pub Mods: i32,
+    pub Vk: i32,
+}
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            English: Default::default(),
+            Canvas: CanvasPrefs::default(),
+            Length: 10,
+            Gap: 4,
+            Width: 2,
+            Angle: 0,
+            Diameter: 4,
+            Radius: 14,
+            Rim: 2,
+            Alpha: 100,
+            Outline: 1,
+            Monitor: 0,
+            Background: 0,
+            Zoom: 4,
+            Lines: true,
+            Dot: false,
+            Ring: false,
+            Round: false,
+            Top: true,
+            Visible: true,
+            Color: "#5EF2BA".into(),
+            Mode: Default::default(),
+            X: Default::default(),
+            Y: Default::default(),
+            Vertical: 10,
+            InnerAlpha: 100,
+            OuterAlpha: 75,
+            OuterLength: 6,
+            OuterVertical: 6,
+            OuterWidth: 2,
+            OuterGap: 20,
+            OuterAngle: 0,
+            DotAlpha: 100,
+            RingAlpha: 100,
+            EdgeAlpha: 100,
+            ArtSize: 64,
+            ArtAngle: Default::default(),
+            Outer: true,
+            OuterTop: true,
+            OuterRound: Default::default(),
+            Square: Default::default(),
+            Split: Default::default(),
+            OuterSplit: Default::default(),
+            OuterColor: "#FFFFFF".into(),
+            EdgeColor: "#000000".into(),
+            Drawing: "".into(),
+            Picture: "".into(),
+            Scale: 100.0,
+            Mods: 3,
+            Vk: 72,
+        }
+    }
+}
+#[derive(Default, Serialize, Deserialize)]
+pub struct Library {
+    #[serde(default)]
+    pub Items: Items,
+}
+#[derive(Default, Serialize, Deserialize)]
+pub struct Items {
+    #[serde(default)]
+    pub Entry: Vec<Entry>,
+}
+#[derive(Serialize, Deserialize)]
+pub struct Entry {
+    pub Name: String,
+    pub Style: Config,
+}
+pub fn data_dir() -> PathBuf {
+    PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default()).join("CrosshairMira")
+}
+pub fn load<T: serde::de::DeserializeOwned + Default>(path: &Path) -> Result<T, String> {
+    if !path.try_exists().map_err(|e| e.to_string())? {
+        return Ok(T::default());
+    }
+    let contents = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+    quick_xml::de::from_str(contents.trim_start_matches('\u{feff}'))
+        .map_err(|e| format!("{}: {}", path.display(), e))
+}
+pub fn save(path: &Path, obj: &impl Serialize) -> Result<(), String> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::*;
+    let data = quick_xml::se::to_string(obj).map_err(|e| e.to_string())?;
+    let tmp = path.with_extension("xml.tmp");
+    std::fs::write(&tmp, data).map_err(|e| e.to_string())?;
+    let wide = |p: &Path| p.as_os_str().encode_wide().chain([0]).collect::<Vec<_>>();
+    if unsafe {
+        MoveFileExW(
+            wide(&tmp).as_ptr(),
+            wide(path).as_ptr(),
+            MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
+        )
+    } == 0
+    {
+        return Err(std::io::Error::last_os_error().to_string());
+    }
+    Ok(())
+}
+pub fn encode(image: &RgbaImage) -> String {
+    let mut out = std::io::Cursor::new(Vec::new());
+    image.write_to(&mut out, image::ImageFormat::Png).unwrap();
+    STANDARD.encode(out.into_inner())
+}
+pub fn decode(data: &str) -> Option<RgbaImage> {
+    let raw = STANDARD.decode(data).ok()?;
+    let reader =
+        image::ImageReader::with_format(std::io::Cursor::new(&raw), image::ImageFormat::Png);
+    let (w, h) = reader.into_dimensions().ok()?;
+    if w > 1024 || h > 1024 {
+        return None;
+    }
+    Some(
+        image::load_from_memory_with_format(&raw, image::ImageFormat::Png)
+            .ok()?
+            .into_rgba8(),
+    )
+}
+pub fn preset(n: usize) -> Config {
+    let mut a = Config::default();
+    match n {
+        1 => {
+            a.Lines = false;
+            a.Dot = true;
+            a.Diameter = 6
+        }
+        2 => {
+            a.Lines = false;
+            a.Ring = true;
+            a.Dot = true;
+            a.Radius = 10
+        }
+        3 => {
+            a.Top = false;
+            a.Dot = true;
+            a.Gap = 6
+        }
+        4 => {
+            a.Angle = 45;
+            a.Round = true;
+            a.Width = 3
+        }
+        5 => {
+            a.Ring = true;
+            a.Dot = true;
+            a.Length = 8;
+            a.Gap = 10;
+            a.Radius = 13
+        }
+        _ => {}
+    }
+    a
+}
+impl Config {
+    pub fn normalize(&mut self) {
+        self.Mode = self.Mode.clamp(0, 3);
+        self.Monitor = self.Monitor.max(0);
+        self.Background = self.Background.clamp(0, 2);
+        self.Zoom = self.Zoom.clamp(1, 8);
+        self.Alpha = self.Alpha.clamp(0, 100);
+        if !self.Scale.is_finite() {
+            self.Scale = 100.
+        }
+        self.Scale = self.Scale.clamp(0.01, 1024.);
+        self.ArtSize = self.ArtSize.clamp(4, 1024);
+        self.Outline = self.Outline.clamp(0, 5);
+        self.Canvas.Width = self.Canvas.Width.clamp(8, 1024);
+        self.Canvas.Height = self.Canvas.Height.clamp(8, 1024);
+        self.Canvas.Huge |= self.Canvas.Width.max(self.Canvas.Height) > 256;
+        self.Canvas.Zoom = self
+            .Canvas
+            .Zoom
+            .clamp(1, if self.Canvas.Huge { 32 } else { 8 });
+        self.Canvas.Background = self.Canvas.Background.clamp(0, 3);
+    }
+    pub fn apply(&mut self, mut a: Self) {
+        a.normalize();
+        a.Monitor = self.Monitor;
+        a.X = self.X;
+        a.Y = self.Y;
+        a.Zoom = self.Zoom;
+        a.Background = self.Background;
+        a.Mods = self.Mods;
+        a.Vk = self.Vk;
+        a.Visible = self.Visible;
+        a.English = self.English;
+        if a.Mode != 2 {
+            a.Drawing = std::mem::take(&mut self.Drawing);
+            a.Canvas = self.Canvas.clone()
+        }
+        if a.Mode != 3 {
+            a.Picture = std::mem::take(&mut self.Picture)
+        }
+        *self = a;
+    }
+}

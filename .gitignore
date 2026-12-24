@@ -1,3 +1,4 @@
-bin/
-config.xml
-presets.xml
+/target/
+/config*.xml
+/presets*.xml
+/*.tmp

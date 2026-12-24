@@ -1,0 +1,227 @@
+use crate::model::*;
+use std::f32::consts::FRAC_PI_2;
+use tiny_skia::*;
+
+pub fn rgb(hex: &str) -> [u8; 3] {
+    let n = u32::from_str_radix(hex.trim_start_matches('#'), 16).unwrap_or(0x5EF2BA);
+    [(n >> 16) as u8, (n >> 8) as u8, n as u8]
+}
+pub fn hex(rgb: [u8; 3]) -> String {
+    format!("#{:02X}{:02X}{:02X}", rgb[0], rgb[1], rgb[2])
+}
+fn arms(c: &Config, outer: bool) -> Vec<(f32, f32, f32, f32, bool)> {
+    let (angle, top, round, gap, width, len, vertical) = if outer {
+        (
+            c.OuterAngle,
+            c.OuterTop,
+            c.OuterRound,
+            c.OuterGap,
+            c.OuterWidth,
+            c.OuterLength,
+            if c.OuterSplit {
+                c.OuterVertical
+            } else {
+                c.OuterLength
+            },
+        )
+    } else {
+        (
+            c.Angle,
+            c.Top,
+            c.Round,
+            c.Gap,
+            c.Width,
+            c.Length,
+            if c.Mode == 1 && c.Split {
+                c.Vertical
+            } else {
+                c.Length
+            },
+        )
+    };
+    (0..if top { 4 } else { 3 })
+        .map(|i| {
+            (
+                (angle as f32).to_radians() + i as f32 * FRAC_PI_2,
+                gap as f32,
+                width as f32 * 0.5,
+                if i % 2 == 0 { len } else { vertical } as f32,
+                round,
+            )
+        })
+        .collect()
+}
+pub fn bounds(c: &Config) -> (f32, f32) {
+    let adv = c.Mode == 1;
+    let o = if adv && c.EdgeAlpha == 0 {
+        0.
+    } else {
+        c.Outline as f32
+    };
+    let mut r: f32 = 0.;
+    if c.Dot && (!adv || c.DotAlpha > 0) {
+        r = c.Diameter as f32 * 0.5 + o
+    }
+    if c.Ring && (!adv || c.RingAlpha > 0) {
+        r = r.max(c.Radius as f32 + c.Rim as f32 * 0.5 + o)
+    }
+    let (mut x0, mut x1, mut y0, mut y1) = (-r, r, -r, r);
+    for outer in [false, true] {
+        if if outer {
+            !adv || !c.Outer || c.OuterAlpha == 0
+        } else {
+            !c.Lines || adv && c.InnerAlpha == 0
+        } {
+            continue;
+        }
+        for (angle, gap, h, len, round) in arms(c, outer) {
+            let (sin, cos) = angle.sin_cos();
+            let mid = gap + len * 0.5;
+            let (a, b) = (len * 0.5 + o, h + o);
+            let (rx, ry) = if round { (a.min(b), b) } else { (0., 0.) };
+            let extent =
+                |x: f32, y: f32| x.abs() * (a - rx) + y.abs() * (b - ry) + (x * rx).hypot(y * ry);
+            let (dx, dy) = (extent(cos, sin), extent(sin, cos));
+            x0 = x0.min(mid * cos - dx);
+            x1 = x1.max(mid * cos + dx);
+            y0 = y0.min(mid * sin - dy);
+            y1 = y1.max(mid * sin + dy);
+        }
+    }
+    ((x1 - x0).max(y1 - y0), x1.max(-x0).max(y1).max(-y0))
+}
+fn paint(color: &str, alpha: i32) -> Paint<'static> {
+    let mut p = Paint::default();
+    let [r, g, b] = rgb(color);
+    p.set_color_rgba8(r, g, b, (alpha.clamp(0, 100) as f32 * 2.55).round() as u8);
+    p
+}
+fn square(side: i32) -> Pixmap {
+    let n = side.clamp(2, 2048) as u32;
+    Pixmap::new(n, n).unwrap()
+}
+pub fn render(c: &Config, art: Option<&image::RgbaImage>, zoom: f32) -> Pixmap {
+    let adv = c.Mode == 1;
+    let k = c.Scale as f32 * zoom / 100.;
+    let mut out;
+    if c.Mode >= 2 {
+        let Some(img) = art else { return square(2) };
+        let (w, h) = img.dimensions();
+        let s = c.ArtSize as f32 * zoom / w.max(h) as f32;
+        let angle = if c.Mode == 3 { c.ArtAngle as f32 } else { 0. };
+        let (sin, cos) = angle.to_radians().sin_cos();
+        let half = ((w.max(h) as f32 * s * (sin.abs() + cos.abs())) * 0.5).ceil() + 1.;
+        out = square(half as i32 * 2);
+        let mut src = Pixmap::new(w, h).unwrap();
+        for (p, q) in src.pixels_mut().iter_mut().zip(img.pixels()) {
+            let [r, g, b, a] = q.0;
+            *p = ColorU8::from_rgba(r, g, b, a).premultiply();
+        }
+        let trans = Transform::from_translate(-(w as f32) * 0.5, -(h as f32) * 0.5)
+            .post_scale(s, s)
+            .post_rotate(angle)
+            .post_translate(half, half);
+        let mut pp = PixmapPaint::default();
+        pp.quality = if c.Mode == 2 {
+            FilterQuality::Nearest
+        } else {
+            FilterQuality::Bilinear
+        };
+        out.draw_pixmap(0, 0, src.as_ref(), &pp, trans, None);
+    } else {
+        let half = (bounds(c).1 * k).ceil().clamp(0., 1022.) + 2.;
+        out = square(half as i32 * 2);
+        let transform = Transform::from_scale(k, k).post_translate(half, half);
+        for edge in [true, false] {
+            if edge && c.Outline == 0 {
+                continue;
+            }
+            let o = if edge { c.Outline as f32 } else { 0. };
+            let brush = |color: &str, alpha: i32| {
+                paint(
+                    if edge {
+                        if adv { &c.EdgeColor } else { "#000000" }
+                    } else {
+                        color
+                    },
+                    if adv {
+                        alpha.clamp(0, 100) * if edge { c.EdgeAlpha.clamp(0, 100) } else { 100 }
+                            / 100
+                    } else {
+                        100
+                    },
+                )
+            };
+            if c.Ring {
+                let radius = c.Radius as f32;
+                let h = c.Rim as f32 * 0.5 + o;
+                let mut path = PathBuilder::new();
+                path.push_circle(0., 0., radius + h);
+                if radius > h {
+                    path.push_circle(0., 0., radius - h);
+                }
+                if let Some(path) = path.finish() {
+                    out.fill_path(
+                        &path,
+                        &brush(&c.Color, c.RingAlpha),
+                        FillRule::EvenOdd,
+                        transform,
+                        None,
+                    );
+                }
+            }
+            for outer in [true, false] {
+                if if outer { !adv || !c.Outer } else { !c.Lines } {
+                    continue;
+                }
+                let b = if outer {
+                    brush(&c.OuterColor, c.OuterAlpha)
+                } else {
+                    brush(&c.Color, c.InnerAlpha)
+                };
+                for (angle, gap, h, len, round) in arms(c, outer) {
+                    let tr = Transform::from_rotate(angle.to_degrees()).post_concat(transform);
+                    let left = gap - o;
+                    let right = gap + len + o;
+                    let h = h + o;
+                    if round {
+                        let mut path = PathBuilder::new();
+                        if right - left <= 2. * h {
+                            if let Some(r) = Rect::from_ltrb(left, -h, right, h) {
+                                path.push_oval(r);
+                            }
+                        } else {
+                            path.push_circle(left + h, 0., h);
+                            path.push_circle(right - h, 0., h);
+                            if let Some(r) = Rect::from_ltrb(left + h, -h, right - h, h) {
+                                path.push_rect(r);
+                            }
+                        }
+                        if let Some(path) = path.finish() {
+                            out.fill_path(&path, &b, FillRule::Winding, tr, None);
+                        }
+                    } else if let Some(r) = Rect::from_ltrb(left, -h, right, h) {
+                        out.fill_rect(r, &b, tr, None);
+                    }
+                }
+            }
+            if c.Dot {
+                let p = brush(&c.Color, c.DotAlpha);
+                let r = c.Diameter as f32 * 0.5 + o;
+                if adv && c.Square {
+                    if let Some(rect) = Rect::from_ltrb(-r, -r, r, r) {
+                        out.fill_rect(rect, &p, transform, None);
+                    }
+                } else if let Some(path) = PathBuilder::from_circle(0., 0., r) {
+                    out.fill_path(&path, &p, FillRule::Winding, transform, None);
+                }
+            }
+        }
+    }
+    if c.Alpha != 100 {
+        for b in out.data_mut() {
+            *b = (*b as i32 * c.Alpha.clamp(0, 100) / 100) as u8
+        }
+    }
+    out
+}

@@ -1,0 +1,645 @@
+#![allow(unsafe_op_in_unsafe_fn)]
+use crate::{model::Config, ui::App};
+use egui::{Event, Key, Modifiers, RawInput, pos2, vec2};
+use egui_software_backend::{BufferMutRef, ColorFieldOrder, EguiSoftwareRender};
+use std::{
+    mem::{size_of, zeroed},
+    ptr::{null, null_mut},
+    time::Instant,
+};
+use windows_sys::Win32::{
+    Foundation::*,
+    Graphics::Gdi::*,
+    System::{LibraryLoader::GetModuleHandleW, Threading::CreateMutexW},
+    UI::{Controls::Dialogs::*, HiDpi::*, Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
+};
+
+fn wide(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain([0]).collect()
+}
+pub fn error(msg: &str) {
+    unsafe {
+        MessageBoxW(
+            null_mut(),
+            wide(msg).as_ptr(),
+            wide("Crosshair Mira").as_ptr(),
+            MB_OK | MB_ICONWARNING,
+        );
+    }
+}
+pub fn startup() -> i32 {
+    let key = winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER);
+    let Ok(k) = key.open_subkey(RUN_KEY) else {
+        return 0;
+    };
+    let line: String = k.get_value("Crosshair Mira").unwrap_or_default();
+    for n in [1, 2] {
+        if command(n).is_ok_and(|s| s.eq_ignore_ascii_case(&line)) {
+            return n;
+        }
+    }
+    0
+}
+const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+fn command(n: i32) -> std::io::Result<String> {
+    let cmd = format!(
+        "\"{}\" --startup{}",
+        std::env::current_exe()?.display(),
+        if n == 2 { " --hidden" } else { "" }
+    );
+    if cmd.encode_utf16().count() > 260 {
+        return Err(std::io::Error::other("Path too long"));
+    }
+    Ok(cmd)
+}
+pub fn set_startup(n: i32) -> std::io::Result<()> {
+    let key = winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER);
+    let (k, _) = key.create_subkey(RUN_KEY)?;
+    if n == 0 {
+        k.delete_value("Crosshair Mira")
+    } else {
+        k.set_value("Crosshair Mira", &command(n)?)
+    }
+}
+pub fn pick(hwnd: HWND) -> Option<std::path::PathBuf> {
+    unsafe {
+        let mut path = [0u16; 32768];
+        let filter = wide("PNG, JPG, GIF, BMP\0*.png;*.jpg;*.jpeg;*.gif;*.bmp\0");
+        let mut of: OPENFILENAMEW = zeroed();
+        of.lStructSize = size_of::<OPENFILENAMEW>() as u32;
+        of.hwndOwner = hwnd;
+        of.lpstrFilter = filter.as_ptr();
+        of.lpstrFile = path.as_mut_ptr();
+        of.nMaxFile = path.len() as u32;
+        of.Flags = OFN_FILEMUSTEXIST | OFN_NOCHANGEDIR | OFN_EXPLORER;
+        if GetOpenFileNameW(&mut of) == 0 {
+            return None;
+        }
+        Some(String::from_utf16_lossy(&path[..path.iter().position(|&n| n == 0)?]).into())
+    }
+}
+#[derive(Clone, Copy, Debug)]
+pub struct Screen {
+    pub x: i32,
+    pub y: i32,
+    pub w: i32,
+    pub h: i32,
+    pub primary: bool,
+}
+pub fn screens() -> Vec<Screen> {
+    unsafe {
+        unsafe extern "system" fn add(m: HMONITOR, _dc: HDC, _rect: *mut RECT, p: LPARAM) -> BOOL {
+            let mut i: MONITORINFO = zeroed();
+            i.cbSize = size_of::<MONITORINFO>() as u32;
+            if GetMonitorInfoW(m, &mut i) != 0 {
+                let r = i.rcMonitor;
+                (*(p as *mut Vec<Screen>)).push(Screen {
+                    x: r.left,
+                    y: r.top,
+                    w: r.right - r.left,
+                    h: r.bottom - r.top,
+                    primary: i.dwFlags & 1 != 0,
+                });
+            }
+            1
+        }
+        let mut v: Vec<Screen> = vec![];
+        EnumDisplayMonitors(null_mut(), null(), Some(add), &mut v as *mut _ as isize);
+        if v.is_empty() {
+            v.push(Screen {
+                x: 0,
+                y: 0,
+                w: GetSystemMetrics(SM_CXSCREEN),
+                h: GetSystemMetrics(SM_CYSCREEN),
+                primary: true,
+            })
+        }
+        v.sort_by_key(|s| !s.primary);
+        v
+    }
+}
+pub fn bind(hwnd: HWND, old: i32, mods: i32, vk: i32) -> Option<i32> {
+    unsafe {
+        let id = if old == 1 { 2 } else { 1 };
+        if RegisterHotKey(hwnd, id, mods as u32 | MOD_NOREPEAT, vk as u32) == 0 {
+            return None;
+        }
+        if old != 0 {
+            UnregisterHotKey(hwnd, old);
+        }
+        Some(id)
+    }
+}
+pub fn key_name(vk: i32) -> String {
+    if (112..=135).contains(&vk) {
+        return format!("F{}", vk - 111);
+    }
+    if (48..=57).contains(&vk) || (65..=90).contains(&vk) {
+        return (vk as u8 as char).to_string();
+    }
+    unsafe {
+        let mut b = [0u16; 64];
+        let n = GetKeyNameTextW(
+            (MapVirtualKeyW(vk as u32, 0) << 16) as i32,
+            b.as_mut_ptr(),
+            64,
+        );
+        if n > 0 {
+            String::from_utf16_lossy(&b[..n as usize])
+        } else {
+            format!("VK{vk}")
+        }
+    }
+}
+unsafe fn info(w: i32, h: i32) -> BITMAPINFO {
+    let mut b: BITMAPINFO = zeroed();
+    b.bmiHeader.biSize = size_of::<BITMAPINFOHEADER>() as u32;
+    b.bmiHeader.biWidth = w;
+    b.bmiHeader.biHeight = -h;
+    b.bmiHeader.biPlanes = 1;
+    b.bmiHeader.biBitCount = 32;
+    b
+}
+unsafe fn overlay(hwnd: HWND, c: &Config, m: Screen, img: &tiny_skia::Pixmap, moving: bool) {
+    let mut w = img.width() as i32;
+    let mut h = img.height() as i32;
+    if moving {
+        w = w.max(64);
+        h = h.max(64)
+    }
+    let dc = CreateCompatibleDC(null_mut());
+    let mut ptr = null_mut();
+    let bitmap = CreateDIBSection(dc, &info(w, h), DIB_RGB_COLORS, &mut ptr, null_mut(), 0);
+    if bitmap.is_null() {
+        DeleteDC(dc);
+        return;
+    }
+    let old = SelectObject(dc, bitmap);
+    let dst = std::slice::from_raw_parts_mut(ptr as *mut [u8; 4], (w * h) as usize);
+    dst.fill([0; 4]);
+    for (i, p) in img.data().chunks_exact(4).enumerate() {
+        let x = i as i32 % img.width() as i32 + (w - img.width() as i32) / 2;
+        let y = i as i32 / img.width() as i32 + (h - img.height() as i32) / 2;
+        dst[(y * w + x) as usize] = [p[2], p[1], p[0], p[3]];
+    }
+    if moving {
+        for y in -26..=26 {
+            for x in -26..=26 {
+                let r = x * x + y * y;
+                let v = &mut dst[((y + h / 2) * w + x + w / 2) as usize];
+                if (576..=676).contains(&r) {
+                    *v = [186, 242, 94, 255]
+                } else if r < 576 && v[3] == 0 {
+                    *v = [0, 0, 0, 1]
+                }
+            }
+        }
+    }
+    let dest = POINT {
+        x: m.x + m.w / 2 + c.X - w / 2,
+        y: m.y + m.h / 2 + c.Y - h / 2,
+    };
+    let blend = BLENDFUNCTION {
+        BlendOp: 0,
+        BlendFlags: 0,
+        SourceConstantAlpha: 255,
+        AlphaFormat: 1,
+    };
+    UpdateLayeredWindow(
+        hwnd,
+        null_mut(),
+        &dest,
+        &SIZE { cx: w, cy: h },
+        dc,
+        &POINT { x: 0, y: 0 },
+        0,
+        &blend,
+        ULW_ALPHA,
+    );
+    SelectObject(dc, old);
+    DeleteObject(bitmap);
+    DeleteDC(dc);
+    SetWindowPos(
+        hwnd,
+        HWND_TOPMOST,
+        0,
+        0,
+        0,
+        0,
+        SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW,
+    );
+}
+unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    match msg {
+        WM_CLOSE => {
+            PostQuitMessage(0);
+            0
+        }
+        WM_ERASEBKGND => 1,
+        WM_PAINT => {
+            ValidateRect(h, null());
+            0
+        }
+        WM_DISPLAYCHANGE | WM_EXITSIZEMOVE => {
+            PostMessageW(h, WM_APP, 0, 0);
+            0
+        }
+        WM_SETCURSOR if l & 65535 == 1 => {
+            SetCursor(LoadCursorW(null_mut(), IDC_ARROW));
+            1
+        }
+        _ => DefWindowProcW(h, msg, w, l),
+    }
+}
+unsafe fn resize(h: HWND, choice: bool) -> f32 {
+    let mut work: RECT = zeroed();
+    SystemParametersInfoW(SPI_GETWORKAREA, 0, &mut work as *mut _ as _, 0);
+    let (w, ht) = if choice { (450., 240.) } else { (1020., 804.) };
+    let scale = (GetDpiForSystem() as f32 / 96.)
+        .min((work.right - work.left - 20) as f32 / w)
+        .min((work.bottom - work.top - 48) as f32 / ht)
+        .max(0.5);
+    let mut r = RECT {
+        left: 0,
+        top: 0,
+        right: (w * scale).round() as i32,
+        bottom: (ht * scale).round() as i32,
+    };
+    AdjustWindowRectEx(&mut r, GetWindowLongW(h, GWL_STYLE) as u32, 0, 0);
+    let (ww, hh) = (r.right - r.left, r.bottom - r.top);
+    SetWindowPos(
+        h,
+        null_mut(),
+        (work.left + work.right - ww) / 2,
+        (work.top + work.bottom - hh) / 2,
+        ww,
+        hh,
+        SWP_NOZORDER | SWP_NOACTIVATE,
+    );
+    scale
+}
+unsafe fn modifiers() -> Modifiers {
+    let ctrl = GetKeyState(17) < 0;
+    Modifiers {
+        ctrl,
+        alt: GetKeyState(18) < 0,
+        shift: GetKeyState(16) < 0,
+        command: ctrl,
+        mac_cmd: false,
+    }
+}
+fn key(v: usize) -> Option<Key> {
+    Some(match v {
+        8 => Key::Backspace,
+        9 => Key::Tab,
+        13 => Key::Enter,
+        27 => Key::Escape,
+        32 => Key::Space,
+        35 => Key::End,
+        36 => Key::Home,
+        37 => Key::ArrowLeft,
+        38 => Key::ArrowUp,
+        39 => Key::ArrowRight,
+        40 => Key::ArrowDown,
+        46 => Key::Delete,
+        65 => Key::A,
+        90 => Key::Z,
+        _ => return None,
+    })
+}
+pub fn start(auto: bool, hidden: bool) {
+    unsafe {
+        SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_SYSTEM_AWARE);
+        let mutex = CreateMutexW(null(), 0, wide("Local\\MiraCrosshairApp").as_ptr());
+        if mutex.is_null() || GetLastError() == ERROR_ALREADY_EXISTS {
+            if !auto {
+                error("Crosshair Mira is already running.\nCrosshair Mira уже запущена.")
+            }
+            return;
+        }
+        let inst = GetModuleHandleW(null());
+        let class = wide("CrosshairMiraRust");
+        let mut wc: WNDCLASSW = zeroed();
+        wc.hInstance = inst;
+        wc.lpszClassName = class.as_ptr();
+        wc.lpfnWndProc = Some(proc);
+        wc.hIcon = LoadIconW(inst, 1usize as _);
+        wc.hCursor = LoadCursorW(null_mut(), IDC_ARROW);
+        RegisterClassW(&wc);
+        let h = CreateWindowExW(
+            0,
+            class.as_ptr(),
+            wide("Crosshair Mira • Beta").as_ptr(),
+            WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
+            0,
+            0,
+            400,
+            240,
+            null_mut(),
+            null_mut(),
+            inst,
+            null(),
+        );
+        let os =
+            WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST;
+        let ov = CreateWindowExW(
+            os,
+            class.as_ptr(),
+            null(),
+            WS_POPUP,
+            0,
+            0,
+            1,
+            1,
+            null_mut(),
+            null_mut(),
+            inst,
+            null(),
+        );
+        if h.is_null() || ov.is_null() {
+            error("Window creation failed");
+            return;
+        }
+        let mut app = match App::new(h, auto, hidden) {
+            Ok(a) => a,
+            Err(e) => {
+                error(&e);
+                return;
+            }
+        };
+        let mut scale = resize(h, app.choice);
+        let start = Instant::now();
+        let mut backend = None;
+        let mut events = vec![];
+        let mut moving = false;
+        let mut origin = None;
+        let mut last = None;
+        let mut size = (0, 0);
+        let mut pixels = vec![];
+        let mut redraw = true;
+        let mut mouse = pos2(0., 0.);
+        ShowWindow(h, if auto { SW_SHOWMINNOACTIVE } else { SW_SHOW });
+        if auto && IsIconic(h) == 0 {
+            ShowWindow(h, SW_SHOWMINNOACTIVE);
+        }
+        loop {
+            if app.quit {
+                break;
+            }
+            if redraw && IsIconic(h) == 0 {
+                let mut r: RECT = zeroed();
+                GetClientRect(h, &mut r);
+                let (width, height) = (r.right.max(1), r.bottom.max(1));
+                if size != (width, height) {
+                    size = (width, height);
+                    pixels.resize((width * height) as usize, [0u8; 4]);
+                }
+                let (ctx, renderer) = backend.get_or_insert_with(|| {
+                    let ctx = egui::Context::default();
+                    crate::ui::style(&ctx);
+                    (ctx, EguiSoftwareRender::new(ColorFieldOrder::Bgra))
+                });
+                let mut input = RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        vec2(width as f32, height as f32) / scale,
+                    )),
+                    events: std::mem::take(&mut events),
+                    time: Some(start.elapsed().as_secs_f64()),
+                    modifiers: modifiers(),
+                    focused: GetForegroundWindow() == h,
+                    ..Default::default()
+                };
+                input
+                    .viewports
+                    .get_mut(&egui::ViewportId::ROOT)
+                    .unwrap()
+                    .native_pixels_per_point = Some(scale);
+                let choice = app.choice;
+                let out = ctx.run_ui(input, |ui| app.show(ui));
+                if choice && !app.choice {
+                    scale = resize(h, false);
+                    PostMessageW(h, WM_APP, 0, 0);
+                }
+                let primitives = ctx.tessellate(out.shapes, out.pixels_per_point);
+                renderer.render(
+                    &mut BufferMutRef::new(&mut pixels, width as usize, height as usize),
+                    &primitives,
+                    &out.textures_delta,
+                    out.pixels_per_point,
+                );
+                let dc = GetDC(h);
+                SetDIBitsToDevice(
+                    dc,
+                    0,
+                    0,
+                    width as u32,
+                    height as u32,
+                    0,
+                    0,
+                    0,
+                    height as u32,
+                    pixels.as_ptr() as _,
+                    &info(width, height),
+                    DIB_RGB_COLORS,
+                );
+                ReleaseDC(h, dc);
+                let delay = out
+                    .viewport_output
+                    .get(&egui::ViewportId::ROOT)
+                    .map(|v| v.repaint_delay.as_millis())
+                    .unwrap_or(99999);
+                KillTimer(h, 1);
+                if delay < 5000 {
+                    SetTimer(h, 1, delay.max(15) as u32, None);
+                }
+            } else if IsIconic(h) != 0 && backend.is_some() {
+                app.free_ui();
+                backend = None;
+                pixels = Vec::new();
+                size = (0, 0);
+                events.clear();
+                KillTimer(h, 1);
+            }
+            redraw = false;
+            if app.quit {
+                break;
+            }
+            if moving != app.moving {
+                moving = app.moving;
+                origin = None;
+                if moving {
+                    SetWindowLongW(
+                        h,
+                        GWL_EXSTYLE,
+                        GetWindowLongW(h, GWL_EXSTYLE) | WS_EX_LAYERED as i32,
+                    );
+                    SetLayeredWindowAttributes(h, 0, 77, LWA_ALPHA);
+                } else {
+                    SetWindowLongW(
+                        h,
+                        GWL_EXSTYLE,
+                        GetWindowLongW(h, GWL_EXSTYLE) & !(WS_EX_LAYERED as i32),
+                    );
+                    InvalidateRect(h, null(), 0);
+                }
+                SetWindowLongW(
+                    ov,
+                    GWL_EXSTYLE,
+                    if moving { os & !WS_EX_TRANSPARENT } else { os } as i32,
+                );
+                last = None;
+            }
+            if !app.choice {
+                if last.as_ref() != Some(&app.c) {
+                    if app.hot == 0 && !app.tried {
+                        app.tried = true;
+                        app.hot = bind(h, 0, app.c.Mods, app.c.Vk).unwrap_or(0);
+                    }
+                    let m = app.monitor();
+                    app.clamp_position();
+                    if app.c.Visible || moving {
+                        let pix = app.raster();
+                        overlay(ov, &app.c, m, &pix, moving);
+                    } else {
+                        ShowWindow(ov, SW_HIDE);
+                    }
+                    last = Some(app.c.clone());
+                    SetTimer(h, 2, 350, None);
+                }
+            }
+            let mut msg: MSG = zeroed();
+            if GetMessageW(&mut msg, null_mut(), 0, 0) <= 0 {
+                break;
+            }
+            let (id, v, l) = (msg.message, msg.wParam, msg.lParam);
+            if id == WM_TIMER {
+                KillTimer(h, v);
+                if v == 2 {
+                    app.save();
+                    continue;
+                }
+            }
+            if id == WM_APP {
+                app.screens = screens();
+                last = None;
+            }
+            if id == WM_HOTKEY && v == app.hot as usize {
+                if !app.capture && !moving {
+                    app.c.Visible = !app.c.Visible;
+                    redraw = true;
+                }
+                continue;
+            }
+            if moving {
+                if id == WM_RBUTTONDOWN
+                    || id == WM_KEYDOWN && v == 27
+                    || id == WM_LBUTTONDOWN && msg.hwnd != ov
+                {
+                    app.finish_move(false);
+                    ReleaseCapture();
+                    redraw = true;
+                    continue;
+                }
+                if msg.hwnd == ov {
+                    if id == WM_LBUTTONDOWN {
+                        SetCapture(ov);
+                        origin = Some((msg.pt.x - app.c.X, msg.pt.y - app.c.Y));
+                        continue;
+                    }
+                    if let Some((x, y)) = origin {
+                        if id == WM_MOUSEMOVE || id == WM_LBUTTONUP {
+                            app.c.X = msg.pt.x - x;
+                            app.c.Y = msg.pt.y - y;
+                            app.clamp_position();
+                            if id == WM_LBUTTONUP {
+                                ReleaseCapture();
+                                app.finish_move(true);
+                                redraw = true;
+                            }
+                            continue;
+                        }
+                    }
+                }
+            }
+            if msg.hwnd == h {
+                let mods = modifiers();
+                redraw = true;
+                match id {
+                    WM_MOUSEMOVE | WM_LBUTTONDOWN | WM_LBUTTONUP | WM_RBUTTONDOWN
+                    | WM_RBUTTONUP => {
+                        let pos =
+                            pos2((l as i16) as f32 / scale, ((l >> 16) as i16) as f32 / scale);
+                        if id == WM_MOUSEMOVE && mouse == pos {
+                            redraw = false;
+                            continue;
+                        }
+                        mouse = pos;
+                        events.push(Event::PointerMoved(pos));
+                        if id != WM_MOUSEMOVE {
+                            let pressed = id == WM_LBUTTONDOWN || id == WM_RBUTTONDOWN;
+                            if pressed {
+                                SetCapture(h);
+                            } else {
+                                ReleaseCapture();
+                            }
+                            events.push(Event::PointerButton {
+                                pos,
+                                pressed,
+                                button: if id == WM_LBUTTONDOWN || id == WM_LBUTTONUP {
+                                    egui::PointerButton::Primary
+                                } else {
+                                    egui::PointerButton::Secondary
+                                },
+                                modifiers: mods,
+                            });
+                        }
+                        continue;
+                    }
+                    WM_MOUSEWHEEL => {
+                        events.push(Event::MouseWheel {
+                            unit: egui::MouseWheelUnit::Point,
+                            delta: vec2(0., ((v >> 16) as i16) as f32 / 3.),
+                            modifiers: mods,
+                            phase: egui::TouchPhase::Move,
+                        });
+                        continue;
+                    }
+                    WM_KEYDOWN | WM_SYSKEYDOWN if app.capture => {
+                        app.shortcut(v as i32, mods);
+                        continue;
+                    }
+                    WM_KEYDOWN | WM_KEYUP => {
+                        if let Some(key) = key(v) {
+                            events.push(Event::Key {
+                                key,
+                                physical_key: None,
+                                pressed: id == WM_KEYDOWN,
+                                repeat: false,
+                                modifiers: mods,
+                            });
+                        }
+                    }
+                    WM_CHAR => {
+                        if let Some(ch) = char::from_u32(v as u32).filter(|ch| !ch.is_control()) {
+                            events.push(Event::Text(ch.to_string()));
+                        }
+                        continue;
+                    }
+                    _ => {}
+                }
+            }
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+        if !app.choice {
+            app.save();
+        }
+        if app.hot != 0 {
+            UnregisterHotKey(h, app.hot);
+        }
+        DestroyWindow(ov);
+        DestroyWindow(h);
+        CloseHandle(mutex);
+    }
+}

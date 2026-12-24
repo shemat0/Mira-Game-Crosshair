@@ -1,6 +1,8 @@
-# Crosshair Mira • Beta
+# Crosshair Mira 0.3.0-beta.1
 
 [English](README.md) · **Русский**
+
+Основная версия написана на Rust. Предыдущая бета на C# и WPF доступна в ветке [legacy-csharp](https://github.com/shemat0/Mira-Game-Crosshair/tree/legacy-csharp).
 
 Настраиваемый прицел поверх окон для Windows x64. При ручном запуске выберите **Русский** или **English**. Язык можно сменить в настройках без перезапуска.
 
@@ -35,10 +37,13 @@
 
 Прицелы сообщества и мастерской пока в разработке. Обмена данными с сервером нет.
 
+
+При переходе программа сохраняет копии существующих файлов под именами `config.before-rust.xml` и `presets.before-rust.xml`. Обе версии используют одну папку данных. Чтобы вернуться к прежним настройкам, закройте Mira, сохраните текущие XML отдельно и скопируйте резервные файлы под именами `config.xml` и `presets.xml`.
+
 ## Сборка
 
-В Windows PowerShell 5.1 на Windows x64 с .NET Framework 4.8 выполните `.\build.ps1`. Скрипт использует компилятор C# из .NET Framework и создаёт `bin\Crosshair Mira.exe`.
+Для Windows x64 установите Rust stable (MSVC), Visual Studio Build Tools с компонентами C++ и Windows SDK. Запустите `.\build.ps1` из корня проекта. Скрипт собирает приложение и копирует `target\release\crosshair-mira.exe` в корень под именем `Crosshair Mira.exe`. Для проверки запустите `cargo test --release --locked`.
 
-SHA-256 готового файла в корне проекта
+SHA-256 готового файла
 
-`0e92b7b2ce3df68c73cb4234efbe6ce0e34d924a732c875251cc872328df3b0d`
+`d5d97c02f747d710b49c8b394a8ea94c07b0a3cd660af30d4230d0d585b7577d`
