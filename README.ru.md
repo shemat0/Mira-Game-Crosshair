@@ -1,4 +1,6 @@
-# Crosshair Mira • Beta
+# Crosshair Mira • C# Legacy
+
+> Архивная бета на C# и WPF. Дальнейшая разработка идёт в [main](https://github.com/shemat0/Mira-Game-Crosshair/tree/main).
 
 [English](README.md) · **Русский**
 

@@ -1,4 +1,4 @@
-$ErrorActionPreference = 'Stop'
+﻿$ErrorActionPreference = 'Stop'
 Push-Location $PSScriptRoot
 try {
     New-Item -ItemType Directory -Force -Path bin | Out-Null
@@ -23,9 +23,9 @@ $writer.Write($m.ToArray())
 $writer.Flush()
 $f.Close()
 $d="C:\Windows\Microsoft.NET\Framework64\v4.0.30319"
-& "$d\csc.exe" /nologo /target:winexe /optimize+ /out:Mira.exe /win32icon:mira.ico /resource:mira.ico,icon /resource:ui.xaml,ui /lib:"$d\WPF" /r:WindowsBase.dll,PresentationCore.dll,PresentationFramework.dll,System.Xaml.dll app.cs
+& "$d\csc.exe" /nologo /target:winexe /optimize+ /out:"Crosshair Mira.exe" /win32icon:mira.ico /resource:mira.ico,icon /resource:ui.xaml,ui /lib:"$d\WPF" /r:WindowsBase.dll,PresentationCore.dll,PresentationFramework.dll,System.Xaml.dll app.cs
 
 
     if ($LASTEXITCODE -ne 0) { throw 'Compilation failed' }
-    Write-Output "Built $PWD\Mira.exe"
+    Write-Output "Built $PWD\Crosshair Mira.exe"
 } finally { Pop-Location }
