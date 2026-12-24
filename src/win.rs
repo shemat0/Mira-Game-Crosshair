@@ -62,9 +62,15 @@ pub fn set_startup(n: i32) -> std::io::Result<()> {
     }
 }
 pub fn pick(hwnd: HWND) -> Option<std::path::PathBuf> {
+    choose_file(hwnd, "PNG, JPG, GIF, BMP\0*.png;*.jpg;*.jpeg;*.gif;*.bmp\0")
+}
+pub fn pick_preset(hwnd: HWND) -> Option<std::path::PathBuf> {
+    choose_file(hwnd, "Crosshair X (ZIP, JSON)\0*.zip;*.json\0")
+}
+fn choose_file(hwnd: HWND, filters: &str) -> Option<std::path::PathBuf> {
     unsafe {
         let mut path = [0u16; 32768];
-        let filter = wide("PNG, JPG, GIF, BMP\0*.png;*.jpg;*.jpeg;*.gif;*.bmp\0");
+        let filter = wide(filters);
         let mut of: OPENFILENAMEW = zeroed();
         of.lStructSize = size_of::<OPENFILENAMEW>() as u32;
         of.hwndOwner = hwnd;

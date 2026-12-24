@@ -63,6 +63,11 @@ pub struct Config {
     pub OuterGap: i32,
     pub OuterAngle: i32,
     pub DotAlpha: i32,
+    pub DotColor: String,
+    pub DotBlur: i32,
+    pub Chevron: bool,
+    pub ChevronAngle: i32,
+    pub ChevronRound: i32,
     pub RingAlpha: i32,
     pub EdgeAlpha: i32,
     pub ArtSize: i32,
@@ -117,6 +122,11 @@ impl Default for Config {
             OuterGap: 20,
             OuterAngle: 0,
             DotAlpha: 100,
+            DotColor: String::new(),
+            DotBlur: 0,
+            Chevron: false,
+            ChevronAngle: 90,
+            ChevronRound: 0,
             RingAlpha: 100,
             EdgeAlpha: 100,
             ArtSize: 64,
@@ -265,7 +275,13 @@ impl Config {
         self.Diameter = self.Diameter.clamp(1, 36);
         self.Radius = self.Radius.clamp(2, 60);
         self.Rim = self.Rim.clamp(1, 14);
-        self.Angle = self.Angle.clamp(0, 180);
+        self.Angle = self.Angle.clamp(0, 360);
+        self.DotBlur = self.DotBlur.clamp(0, 12);
+        self.ChevronAngle = self.ChevronAngle.clamp(5, 180);
+        self.ChevronRound = self.ChevronRound.clamp(0, 100);
+        if self.DotColor.len() > 7 {
+            self.DotColor.clear();
+        }
         self.OuterAngle = self.OuterAngle.clamp(0, 180);
         self.Background = self.Background.clamp(0, 2);
         self.Zoom = self.Zoom.clamp(1, 8);

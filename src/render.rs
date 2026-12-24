@@ -60,7 +60,7 @@ pub fn bounds(c: &Config) -> (f32, f32) {
     };
     let mut r: f32 = 0.;
     if c.Dot && (!adv || c.DotAlpha > 0) {
-        r = c.Diameter as f32 * 0.5 + o
+        r = c.Diameter as f32 * 0.5 + o + if adv { c.DotBlur as f32 } else { 0. }
     }
     if c.Ring && (!adv || c.RingAlpha > 0) {
         r = r.max(c.Radius as f32 + c.Rim as f32 * 0.5 + o)
@@ -76,6 +76,18 @@ pub fn bounds(c: &Config) -> (f32, f32) {
         }
         for (angle, gap, h, len, round) in arms(c, outer) {
             let (sin, cos) = angle.sin_cos();
+            if adv && !outer && c.Chevron {
+                let (dy, dx) = (c.ChevronAngle as f32 * 0.5).to_radians().sin_cos();
+                let pad = h + o;
+                for (x, y) in [(gap + len * dx, 0.), (gap, len * dy), (gap, -len * dy)] {
+                    let (xx, yy) = (x * cos - y * sin, x * sin + y * cos);
+                    x0 = x0.min(xx - pad);
+                    x1 = x1.max(xx + pad);
+                    y0 = y0.min(yy - pad);
+                    y1 = y1.max(yy + pad);
+                }
+                continue;
+            }
             let mid = gap + len * 0.5;
             let (a, b) = (len * 0.5 + o, h + o);
             let (rx, ry) = if round { (a.min(b), b) } else { (0., 0.) };
@@ -184,7 +196,33 @@ pub fn render(c: &Config, art: Option<&image::RgbaImage>, zoom: f32) -> Pixmap {
                     let left = gap - o;
                     let right = gap + len + o;
                     let h = h + o;
-                    if round {
+                    if adv && !outer && c.Chevron {
+                        let (dy, dx) = (c.ChevronAngle as f32 * 0.5).to_radians().sin_cos();
+                        let tip = gap + len * dx;
+                        let t = c.ChevronRound as f32 / 100.;
+                        let mut path = PathBuilder::new();
+                        path.move_to(gap, -len * dy);
+                        if t > 0. {
+                            path.line_to(tip - t * len * dx, -t * len * dy);
+                            path.quad_to(tip, 0., tip - t * len * dx, t * len * dy);
+                        } else {
+                            path.line_to(tip, 0.);
+                        }
+                        path.line_to(gap, len * dy);
+                        let stroke = Stroke {
+                            width: h * 2.,
+                            line_join: LineJoin::Round,
+                            line_cap: if t > 0. || edge {
+                                LineCap::Round
+                            } else {
+                                LineCap::Butt
+                            },
+                            ..Default::default()
+                        };
+                        if let Some(path) = path.finish() {
+                            out.stroke_path(&path, &b, &stroke, tr, None);
+                        }
+                    } else if round {
                         let mut path = PathBuilder::new();
                         if right - left <= 2. * h {
                             if let Some(r) = Rect::from_ltrb(left, -h, right, h) {
@@ -206,9 +244,50 @@ pub fn render(c: &Config, art: Option<&image::RgbaImage>, zoom: f32) -> Pixmap {
                 }
             }
             if c.Dot {
-                let p = brush(&c.Color, c.DotAlpha);
-                let r = c.Diameter as f32 * 0.5 + o;
-                if adv && c.Square {
+                let p = brush(
+                    if adv && !c.DotColor.is_empty() {
+                        &c.DotColor
+                    } else {
+                        &c.Color
+                    },
+                    c.DotAlpha,
+                );
+                let r = c.Diameter as f32 * 0.5 + o + if adv { c.DotBlur as f32 } else { 0. };
+                if adv && c.DotBlur > 0 {
+                    // Feather only the center shape, in local pixels, without blurring the lines.
+                    let blur = c.DotBlur as f32;
+                    let reach = ((r + blur) * k).ceil().min(half) as i32;
+                    let Shader::SolidColor(color) = p.shader else {
+                        unreachable!()
+                    };
+                    let color = color.to_color_u8();
+                    for y in -reach..reach {
+                        for x in -reach..reach {
+                            let (xx, yy) = ((x as f32 + 0.5) / k, (y as f32 + 0.5) / k);
+                            let d = if c.Square {
+                                xx.abs().max(yy.abs())
+                            } else {
+                                xx.hypot(yy)
+                            };
+                            let f = ((r + blur - d) / (2. * blur)).clamp(0., 1.);
+                            let a = f * f * (3. - 2. * f) * color.alpha() as f32 / 255.;
+                            if a <= 0. {
+                                continue;
+                            }
+                            let i = ((half as i32 + y) * out.width() as i32 + half as i32 + x)
+                                as usize
+                                * 4;
+                            for (dst, src) in out.data_mut()[i..i + 4].iter_mut().zip([
+                                color.red(),
+                                color.green(),
+                                color.blue(),
+                                255,
+                            ]) {
+                                *dst = (src as f32 * a + *dst as f32 * (1. - a)).round() as u8;
+                            }
+                        }
+                    }
+                } else if adv && c.Square {
                     if let Some(rect) = Rect::from_ltrb(-r, -r, r, r) {
                         out.fill_rect(rect, &p, transform, None);
                     }

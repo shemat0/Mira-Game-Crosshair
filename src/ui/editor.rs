@@ -144,16 +144,74 @@ fn section(ui: &mut Ui, c: &mut Config, page: i32) {
             if outer { 48 } else { 30 },
             "px",
         );
-        row(ui, t("Поворот", "Rotation"), angle, 0, 180, "°");
+        row(
+            ui,
+            t("Поворот", "Rotation"),
+            angle,
+            0,
+            if adv && !outer { 360 } else { 180 },
+            "°",
+        );
         ui.horizontal(|u| {
             u.toggle_value(top, t("Верхняя линия", "Top line"));
-            u.toggle_value(round, t("Скругление", "Rounded ends"));
+            if !adv || outer || !c.Chevron {
+                u.toggle_value(round, t("Скругление", "Rounded ends"));
+            }
         });
+        if adv && !outer {
+            toggle(
+                ui,
+                t("Шеврон наружу", "Outward chevron"),
+                &mut c.Chevron,
+                en,
+            );
+            if c.Chevron {
+                row(
+                    ui,
+                    t("Угол шеврона", "Chevron angle"),
+                    &mut c.ChevronAngle,
+                    5,
+                    180,
+                    "°",
+                );
+                row(
+                    ui,
+                    t("Скругление", "Roundness"),
+                    &mut c.ChevronRound,
+                    0,
+                    100,
+                    "%",
+                );
+            }
+        }
     } else {
         if adv || page == 1 {
             toggle(ui, t("Показывать точку", "Show dot"), &mut c.Dot, en);
             row(ui, t("Диаметр", "Diameter"), &mut c.Diameter, 1, 36, "px");
             if adv {
+                row(
+                    ui,
+                    t("Размытие точки", "Dot blur"),
+                    &mut c.DotBlur,
+                    0,
+                    12,
+                    "px",
+                );
+                let mut own = !c.DotColor.is_empty();
+                toggle(
+                    ui,
+                    t("Отдельный цвет точки", "Custom dot color"),
+                    &mut own,
+                    en,
+                );
+                if own {
+                    if c.DotColor.is_empty() {
+                        c.DotColor = c.Color.clone();
+                    }
+                    color(ui, t("Цвет точки", "Dot color"), &mut c.DotColor);
+                } else {
+                    c.DotColor.clear();
+                }
                 toggle(ui, t("Квадратная точка", "Square dot"), &mut c.Square, en);
                 row(
                     ui,

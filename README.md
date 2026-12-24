@@ -1,4 +1,4 @@
-# Crosshair Mira 0.3.0-beta.2
+# Crosshair Mira 0.3.0-beta.3
 
 **English** · [Русский](README.ru.md)
 
@@ -40,6 +40,12 @@ Click **Save preset**, enter a name and click **Save**. Applying a preset keeps 
 The beta stores settings and presets in `%LOCALAPPDATA%\CrosshairMira`. On first launch it copies existing data from `%LOCALAPPDATA%\MiraCrosshair` without changing the original files. Community and Workshop are still in development. The app does not contact a server.
 
 
+### Import from Crosshair X
+
+Open **Presets** → **Import ZIP / JSON** and choose a mod.io ZIP or the JSON of one crosshair. Mira creates a new preset, adds a number for duplicate names, applies it and opens the Advanced editor. Save your current design before importing if you want to restore it later.
+
+The importer handles static geometry for one model up to 256 KiB. Adjust dot blur and color in **Center & outline** and outward chevrons, their angle and roundness in **Inner lines**. Firing effects and source offsets are ignored. Dimensions are rounded to whole pixels. Blur and line shapes may look different. Archives are read in memory without extraction to disk.
+
 ### Preset files
 
 The Presets tab combines two directories under %LOCALAPPDATA%\CrosshairMira. Settings has a button for each.
@@ -57,4 +63,4 @@ On Windows x64, install stable Rust (MSVC), Visual Studio Build Tools with C++ s
 
 SHA-256 of the included executable
 
-`a3e463fa6ba04902f5346cf15469493b6aa34306c7440c4f5bc20515014074e8`
+`3970c925a92d82ddd81b1f3758ac08ed48a881ed492d66d7e888b92da5fae15b`

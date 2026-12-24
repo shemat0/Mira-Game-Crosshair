@@ -660,6 +660,49 @@ impl App {
                 }
             }
         }
+        if btn(
+            ui,
+            rect(752., 156., 200., 35.),
+            tr("Импорт ZIP / JSON", "Import ZIP / JSON"),
+            false,
+        ) {
+            if let Some(path) = win::pick_preset(self.hwnd) {
+                if let Some((base, style)) = crate::import::load(&path) {
+                    let result = Store::open(&self.dir).and_then(|store| {
+                        for i in 1..=999 {
+                            let name = if i == 1 {
+                                base.clone()
+                            } else {
+                                format!("{} {}", base.chars().take(32).collect::<String>(), i)
+                            };
+                            match store.put(&name, &style, None) {
+                                Ok(()) => return Ok(name),
+                                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                                Err(e) => return Err(e),
+                            }
+                        }
+                        Err(std::io::ErrorKind::AlreadyExists.into())
+                    });
+                    if let Ok(name) = result {
+                        self.c.apply(style);
+                        self.page = 0;
+                        self.canvas = Canvas::default();
+                        self.photo = None;
+                        self.go(0);
+                        self.notice = format!(
+                            "{} {}",
+                            tr("Применён статичный прицел", "Applied static crosshair"),
+                            name
+                        );
+                        return;
+                    } else {
+                        self.notice = failure.into();
+                    }
+                } else {
+                    self.notice=tr("Нужен один статичный прицел Crosshair X с поддерживаемыми параметрами (до 256 КиБ).","Choose a supported single Crosshair X model (up to 256 KiB).").into();
+                }
+            }
+        }
         let items = &mut self.lib.as_mut().unwrap().Items.Entry;
         text(ui, 62., 176., tr("Мои пресеты", "My presets"), 23., WHITE);
         ui.place(
