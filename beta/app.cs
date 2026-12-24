@@ -24,6 +24,7 @@ using System.Reflection;
  public CanvasPrefs Copy(){return (CanvasPrefs)MemberwiseClone();}
  }
 public class Config {
+ public bool English;
  public CanvasPrefs Canvas=new CanvasPrefs();
  public Config Copy(){var copy=(Config)MemberwiseClone();copy.Canvas=Canvas.Copy();return copy;}
  public int Length=10,Gap=4,Width=2,Angle=0,Diameter=4,Radius=14,Rim=2,Alpha=100,Outline=1,Monitor=0,Background=0,Zoom=4;
@@ -176,7 +177,10 @@ class Mira {
  Button b=new Button{Content=label,Margin=new Thickness(2,0,2,0),Focusable=false};b.Click+=delegate{click();};return b;}
  void Save(){
  timer.Stop();
- try{Directory.CreateDirectory(Path.GetDirectoryName(file));using(var f=File.Create(file+".tmp"))xml.Serialize(f,c);
+ try{Directory.CreateDirectory(Path.GetDirectoryName(file));using(var f=File.Create(file+".tmp")){
+ var saved=c.Copy();saved.English=english;
+ if(manualVisibility.HasValue)saved.Visible=manualVisibility.Value;
+ xml.Serialize(f,saved);}
  if(File.Exists(file))File.Replace(file+".tmp",file,null);else File.Move(file+".tmp",file);}
  catch{Get<TextBlock>("keys").Text=L("Не удалось сохранить настройки","Could not save settings.");}}
  Slider pixelSlider;
@@ -389,7 +393,7 @@ class Mira {
  static int Clamp(int x,int a,int b){return Math.Max(a,Math.Min(b,x));}
  static TextBlock Label(string s){return new TextBlock{Text=s,Foreground=B("#AFBAC8"),VerticalAlignment=VerticalAlignment.Center,TextWrapping=TextWrapping.Wrap};}
  void Bookmark(Button button,int n,int active){
- int depth=Math.Abs(n-active);
+ int depth=Math.Min(3,Math.Abs(n-active));
  bool on=depth==0;
  button.Template=(ControlTemplate)w.FindResource("tabCap");
  button.Background=B(new[]{"#20443B","#282E37","#222730","#1C2129"}[depth]);
@@ -401,7 +405,89 @@ class Mira {
  button.Padding=new Thickness(n>active?30:0,1,n<active?30:0,0);
  Panel.SetZIndex(button,10-depth);
  }
+ int currentView;
+ bool? manualVisibility;
+ static string startupKey=@"Software\Microsoft\Windows\CurrentVersion\Run";
+ const string startupName="Crosshair Mira";
+ static string StartupCommand(bool hidden){
+ return "\""+Assembly.GetExecutingAssembly().Location+"\" --startup"+(hidden?" --hidden":"");
+ }
+ static int StartupState(){
+ using(var key=Microsoft.Win32.Registry.CurrentUser.OpenSubKey(startupKey)){
+ string line=key==null?null:key.GetValue(startupName) as string;
+ if(String.Equals(line,StartupCommand(true),StringComparison.OrdinalIgnoreCase))return 2;
+ return String.Equals(line,StartupCommand(false),StringComparison.OrdinalIgnoreCase)?1:0;
+ }}
+ void SetStartup(int state){
+ try{
+ using(var key=Microsoft.Win32.Registry.CurrentUser.CreateSubKey(startupKey)){
+ if(state==0)key.DeleteValue(startupName,false);
+ else{
+ var cmd=StartupCommand(state==2);
+ if(cmd.Length>260)throw new IOException(L("Переместите приложение в папку с более коротким путём.","Move the app to a folder with a shorter path."));
+ key.SetValue(startupName,cmd,Microsoft.Win32.RegistryValueKind.String);
+ }}
+ if(StartupState()!=state)throw new IOException();
+ Save();View(4);
+ }catch(Exception e){MessageBox.Show(w,L("Не удалось изменить автозапуск. ","Could not change startup settings. ")+e.Message,"Crosshair Mira");}
+ }
+ void OpenPresetFolder(){
+ try{
+ string dir=Path.GetDirectoryName(LibraryPath);
+ Directory.CreateDirectory(dir);
+ System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo{FileName=dir,UseShellExecute=true,Verb="open"});
+ }catch(Exception e){MessageBox.Show(w,L("Не удалось открыть папку. ","Could not open folder. ")+e.Message,"Crosshair Mira");}
+ }
+ void LanguageChange(bool en){
+ english=en;
+ Localize();Build();View(4);
+ Hint(hot==0?L("Сочетание занято. Выберите другое.","Shortcut in use. Choose another one."):null);
+ Save();
+ }
+ Button Switch(string name,bool on,bool enabled,Action click){
+ var dot=new System.Windows.Shapes.Ellipse{Width=18,Height=18,Fill=B(on?"#10352C":"#CDD5DF"),HorizontalAlignment=on?HorizontalAlignment.Right:HorizontalAlignment.Left};
+ var track=new Border{Width=48,Height=26,CornerRadius=new CornerRadius(14),Background=B(on?"#5EF2BA":"#414854"),Padding=new Thickness(4),Child=dot};
+ var button=Make(track,click);
+ button.Name=name;button.IsEnabled=enabled;button.Padding=new Thickness(6);
+ button.Background=button.BorderBrush=Brushes.Transparent;
+ System.Windows.Automation.AutomationProperties.SetName(button,name+" "+(on?L("Вкл","On"):L("Выкл","Off")));
+ return button;
+ }
+ void SettingRow(StackPanel parent,string title,string hint,FrameworkElement control,bool enabled=true){
+ var row=new DockPanel{Height=94,Opacity=enabled?1:.48,Margin=new Thickness(2,0,2,0)};
+ DockPanel.SetDock(control,Dock.Right);control.VerticalAlignment=VerticalAlignment.Center;
+ row.Children.Add(control);
+ var text=new StackPanel{VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,24,0)};
+ text.Children.Add(new TextBlock{Text=title,FontSize=16,FontWeight=FontWeights.SemiBold});
+ var help=Label(hint);help.Margin=new Thickness(0,5,0,0);text.Children.Add(help);
+ row.Children.Add(text);parent.Children.Add(row);
+ }
+ void Settings(Border host){
+ int state=0;bool available=true;
+ try{state=StartupState();}catch{available=false;}
+ var list=new StackPanel{Margin=new Thickness(22,12,22,0)};host.Child=list;
+ list.Children.Add(new TextBlock{Text=L("Настройки приложения","App settings"),FontSize=24,FontWeight=FontWeights.SemiBold,Margin=new Thickness(0,0,0,16)});
+ Action divider=()=>list.Children.Add(new Border{Height=1,Background=B("#30353E")});
+ divider();
+ SettingRow(list,L("Автозапуск с Windows","Start with Windows"),
+ available?L("Открывать редактор свёрнутым при входе в Windows.","Start the editor minimized when you sign in to Windows."):L("Нет доступа к параметрам автозапуска.","Startup settings are unavailable."),
+ Switch("Startup",state>0,available,delegate{SetStartup(state==0?1:0);}),available);
+ divider();
+ SettingRow(list,L("Запускать со скрытым прицелом","Start with the crosshair hidden"),
+ state==0?L("Сначала включите автозапуск с Windows.","Enable Start with Windows first."):L("При автозапуске прицел останется скрытым, пока вы его не включите.","On automatic startup, the crosshair stays hidden until you turn it on."),
+ Switch("StartHidden",state==2,state>0,delegate{SetStartup(state==1?2:1);}),state>0);
+ divider();
+ var langs=new StackPanel{Orientation=Orientation.Horizontal};
+ foreach(bool en in new[]{true,false}){
+ bool choice=en;var b=Make(choice?"English":"Русский",delegate{if(choice!=english)LanguageChange(choice);});
+ Mark(b,choice==english);b.Width=100;b.Height=36;langs.Children.Add(b);}
+ SettingRow(list,L("Язык интерфейса","Language"),L("Язык изменится сразу. При автозапуске используется последний выбор.","Changes take effect immediately. Automatic startup uses your last choice."),langs);
+ divider();
+ var open=Make(L("Открыть папку","Open folder"),OpenPresetFolder);open.Height=36;open.Width=150;open.ToolTip=Path.GetDirectoryName(LibraryPath);
+ SettingRow(list,L("Папка с пресетами","Presets folder"),L("Ваши прицелы хранятся в файле presets.xml.","Your saved crosshairs are stored in presets.xml."),open);
+ }
  void View(int index){
+ currentView=index;Mark(Btn("gear"),index==4);
  if(capture)Hint();
  var panel=PanelOf("nav");panel.Children.Clear();
  foreach(string title in new[]{L("Настройка прицела","Crosshair settings"),L("Пресеты","Presets"),L("Прицелы сообщества   WIP","Community crosshairs   WIP"),L("Прицелы мастерской   WIP","Workshop crosshairs   WIP")}){
@@ -413,7 +499,8 @@ class Mira {
  extra.Visibility=index==0?Visibility.Collapsed:Visibility.Visible;
  Get<Grid>("editor").Visibility=index==0?Visibility.Visible:Visibility.Collapsed;
  Btn("reset").Visibility=index==0?Visibility.Visible:Visibility.Collapsed;
- Btn("saveAs").Visibility=index==1?Visibility.Collapsed:Visibility.Visible;
+ Btn("saveAs").Visibility=(index==1||index==4)?Visibility.Collapsed:Visibility.Visible;
+ if(index==4){Settings(extra);return;}
  if(index>=2){
  var p=new StackPanel{HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
  p.Children.Add(new TextBlock{Text=index==2?L("Прицелы сообщества","Community crosshairs"):L("Прицелы из мастерской","Workshop crosshairs"),FontSize=26,HorizontalAlignment=HorizontalAlignment.Center});
@@ -826,15 +913,8 @@ class Mira {
  IntPtr Hook(IntPtr h,int msg,IntPtr wp,IntPtr lp,ref bool handled){
  if(msg==0x312&&wp.ToInt32()==hot){handled=true;if(!capture&&!placing){c.Visible=!c.Visible;Changed();}}
  if(msg==126)w.Dispatcher.BeginInvoke(new Action(Position));return IntPtr.Zero;}
- void Run(string[] args){
- var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};
- var asm=Assembly.GetExecutingAssembly();
- try{Migrate();using(var f=File.OpenRead(file))c=(Config)xml.Deserialize(f);}catch{}
- using(var stream=asm.GetManifestResourceStream("ui"))w=(Window)System.Windows.Markup.XamlReader.Load(stream);
- app.MainWindow=w;
- w.Icon=BitmapFrame.Create(asm.GetManifestResourceStream("icon"));Get<System.Windows.Controls.Image>("logo").Source=w.Icon;
- if(!ChooseLanguage()){app.Shutdown();return;}
- app.ShutdownMode=ShutdownMode.OnMainWindowClose;
+ static string PresetTitle(int i){return new[]{L("Крест","Cross"),L("Точка","Dot"),L("Мишень","Target"),L("Т-образный","T shape"),L("Диагональ","Diagonal"),L("Оптика","Scope")}[i];}
+ void Localize(){
  Btn("saveAs").Content=L("+   Сохранить пресет","+   Save preset");
  Get<TextBlock>("previewTitle").Text=L("ПРЕДПРОСМОТР","PREVIEW");
  Get<TextBlock>("shapesTitle").Text=L("Готовые формы","Quick shapes");
@@ -842,6 +922,27 @@ class Mira {
  Btn("place").Content=L("Положение","Position");
  Btn("picker").ToolTip=L("Выбрать произвольный цвет","Choose a custom color");
  Btn("reset").Content=L("Сбросить настройки","Reset settings");
+ Btn("gear").ToolTip=L("Настройки приложения","App settings");
+ System.Windows.Automation.AutomationProperties.SetName(Btn("gear"),(string)Btn("gear").ToolTip);
+ var icons=Get<Panel>("presets");
+ for(int i=0;i<icons.Children.Count;i++)((Button)icons.Children[i]).ToolTip=PresetTitle(i);
+ }
+ void Run(string[] args){
+ var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};
+ var asm=Assembly.GetExecutingAssembly();
+ try{Migrate();using(var f=File.OpenRead(file))c=(Config)xml.Deserialize(f);}catch{}
+ using(var stream=asm.GetManifestResourceStream("ui"))w=(Window)System.Windows.Markup.XamlReader.Load(stream);
+ app.MainWindow=w;
+ w.Icon=BitmapFrame.Create(asm.GetManifestResourceStream("icon"));Get<System.Windows.Controls.Image>("logo").Source=w.Icon;
+ bool automatic=Array.IndexOf(args,"--startup")>=0;
+ if(automatic){
+ english=c.English;manualVisibility=c.Visible;
+ c.Visible=Array.IndexOf(args,"--hidden")<0;
+ w.WindowState=WindowState.Minimized;
+ }else if(!ChooseLanguage()){app.Shutdown();return;}
+ app.ShutdownMode=ShutdownMode.OnMainWindowClose;
+ Localize();
+ Btn("gear").Click+=delegate{View(currentView==4?0:4);};
  var area=SystemParameters.WorkArea;w.Width=Math.Min(area.Width,w.Width);w.Height=Math.Min(area.Height,w.Height);
  hwnd=new WindowInteropHelper(w).EnsureHandle();HwndSource.FromHwnd(hwnd).AddHook(Hook);
  preview=new Sight{grid=true,ClipToBounds=true};Get<Grid>("preview").Children.Add(preview);
@@ -863,7 +964,7 @@ class Mira {
  for(int i=0;i<6;i++){int n=i;
  var b=Make(new Sight{c=Preset(i),Width=42,Height=42,zoom=1},delegate{
  var a=Preset(n);a.X=c.X;a.Y=c.Y;a.Canvas=c.Canvas;a.Drawing=c.Drawing;a.Picture=c.Picture;a.Monitor=c.Monitor;a.Color=c.Color;a.Alpha=c.Alpha;a.Zoom=c.Zoom;a.Visible=c.Visible;a.Background=c.Background;a.Mods=c.Mods;a.Vk=c.Vk;c=a;page=n==1?1:n==2?2:0;Build();});
- b.Template=(ControlTemplate)w.FindResource("presetTile");b.Padding=new Thickness(0);b.ToolTip=new[]{L("Крест","Cross"),L("Точка","Dot"),L("Мишень","Target"),L("Т-образный","T shape"),L("Диагональ","Diagonal"),L("Оптика","Scope")}[i];Get<Panel>("presets").Children.Add(b);}
+ b.Template=(ControlTemplate)w.FindResource("presetTile");b.Padding=new Thickness(0);b.ToolTip=PresetTitle(i);Get<Panel>("presets").Children.Add(b);}
  Btn("reset").Click+=delegate{if(capture)Hint();c=new Config{X=c.X,Y=c.Y,Canvas=c.Canvas,Drawing=c.Drawing,Picture=c.Picture,Monitor=c.Monitor,Mods=c.Mods,Vk=c.Vk,Visible=c.Visible};page=0;Build();};
  Btn("bind").Click+=delegate{if(capture){Hint();return;}capture=true;Mark(Btn("bind"),true);Btn("bind").Content=L("Нажмите сочетание…","Press shortcut…");Get<TextBlock>("keys").Text=L("Модификатор + клавиша или F1–F24   ·   Esc для отмены","Modifier + key or F1–F24   ·   Esc to cancel");};
  w.PreviewMouseDown+=delegate{
@@ -878,7 +979,7 @@ class Mira {
  [STAThread]static void Main(string[] args){
  SetProcessDPIAware();
  bool first;using(var mutex=new System.Threading.Mutex(true,"Local\\MiraCrosshairApp",out first)){
- if(!first){MessageBox.Show("Crosshair Mira is already running. Open it from the taskbar.\nCrosshair Mira уже запущена. Откройте её на панели задач.","Crosshair Mira");return;}
+ if(!first){if(Array.IndexOf(args,"--startup")>=0)return;MessageBox.Show("Crosshair Mira is already running. Open it from the taskbar.\nCrosshair Mira уже запущена. Откройте её на панели задач.","Crosshair Mira");return;}
  try{new Mira().Run(args);}catch(Exception ex){MessageBox.Show(ex.Message,"Crosshair Mira");}}}
 }
 

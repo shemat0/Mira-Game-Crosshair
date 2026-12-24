@@ -8,9 +8,15 @@ Crosshair Mira is a customizable, click-through crosshair overlay for Windows x6
 
 Download [Crosshair Mira.exe](./Crosshair%20Mira.exe) using **Download raw file**. Close any earlier version of Mira, then run the file. The app is unsigned and needs no installer.
 
-Choose **English** or **Русский** each time the app starts. Both languages use the same local presets and settings.
+Choose **English** or **Русский** each time you start the app manually. Both languages use the same local presets and settings.
 
 Press **Ctrl + Alt + H** to hide or show the crosshair. Click the shortcut at the bottom of the editor to change it. If the overlay disappears in exclusive fullscreen mode, try borderless windowed mode.
+
+## App settings
+
+Click the gear at the top center of the editor. Choose English or Russian to switch immediately. **Open folder** opens the directory containing your presets.
+
+**Start with Windows** is off by default. When enabled, Mira starts minimized when you sign in, using your last language without showing the language prompt. Enable **Start with the crosshair hidden** to keep the overlay off until you toggle it. This option applies only to automatic startup. If you move the executable, enable startup again from its new location.
 
 ## Design a crosshair
 
@@ -37,4 +43,4 @@ Run `.\build.ps1` from Windows PowerShell 5.1 on Windows x64 with .NET Framework
 
 SHA-256 of the included executable
 
-`55d6ccbcbfacdc029f434b74c6d02396bfdbcad6d67ad825bab804a3aacb87b3`
+`0e92b7b2ce3df68c73cb4234efbe6ce0e34d924a732c875251cc872328df3b0d`
