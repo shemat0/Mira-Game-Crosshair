@@ -1,22 +1,29 @@
-# Mira
+# Crosshair Mira
 
-Настраиваемый прицел поверх окон для Windows x64. Интерфейс на русском языке.
+**[Download the beta for Windows x64](https://github.com/shemat0/Mira-Game-Crosshair/raw/refs/heads/main/beta/Crosshair%20Mira.exe)** · [English guide](beta/README.md) · [Инструкция на русском](beta/README.ru.md)
 
-## Запуск
+## English
 
-Скачайте [Mira.exe](./Mira.exe) кнопкой Download raw file и запустите. Установка не нужна. Файл не подписан.
+Crosshair Mira adds a customizable crosshair over your desktop or game. Choose **English** or **Русский** when you start the beta. No installation is required.
 
-- Выберите монитор и одну из шести форм. Настройте цвет, непрозрачность, размер, обводку, линии, точку и кольцо.
-- Откройте **Мои пресеты**, введите имя и нажмите **Сохранить**. В этом же окне можно применить, обновить или удалить пресет.
-- Нажмите **Ctrl + Alt + H**, чтобы скрыть или вернуть прицел. Чтобы сменить сочетание, нажмите на него внизу окна. Внешний вид настраивается в редакторе.
-- Настройки и пресеты хранятся в `%LOCALAPPDATA%\MiraCrosshair`. Выбор пресета сохраняет текущий монитор и сочетание клавиш.
+- Start with a preset, adjust inner and outer lines, draw on a transparent canvas or import a PNG.
+- Choose your monitor and drag the crosshair into position. Type exact sizes and offsets in pixels.
+- Press **Ctrl + Alt + H** to show or hide the crosshair, or set a different shortcut.
 
-В эксклюзивном полноэкранном режиме прицел может быть не виден. Попробуйте оконный режим без рамок.
+The [beta folder](beta/) contains the current executable, source and build script. Close the earlier version before launching the beta. The executable is unsigned.
 
-## Сборка
+[Previous version](./Mira.exe) · Russian interface only. The source files in the repository root belong to this version.
 
-В Windows PowerShell 5.1 на Windows x64 с .NET Framework 4.8 выполните `.\build.ps1`. Скрипт использует компилятор C# из .NET Framework и создаёт `bin\Mira.exe`. Готовый файл в корне остаётся без изменений.
+## Русский
 
-SHA-256 готового Mira.exe
+**[Скачать бету для Windows x64](https://github.com/shemat0/Mira-Game-Crosshair/raw/refs/heads/main/beta/Crosshair%20Mira.exe)**
 
-`7a1e619300731215f6715ef5d52cd7e522fd8e3937726040e4236c1c795b7ea7`
+Crosshair Mira показывает настраиваемый прицел поверх окон и игр. При запуске беты выберите **Русский** или **English**. Установка не нужна.
+
+- Выберите готовый прицел, настройте внутренние и внешние линии, нарисуйте свой вариант или загрузите PNG.
+- Выберите монитор и перетащите прицел в нужную точку. Размер и смещение можно ввести в пикселях.
+- Нажмите **Ctrl + Alt + H**, чтобы скрыть или показать прицел. Сочетание можно изменить в редакторе.
+
+В [папке beta](beta/) находятся актуальная сборка, исходники и скрипт сборки. Перед запуском закройте предыдущую версию. Файл не подписан.
+
+[Предыдущая версия](./Mira.exe) с русским интерфейсом по-прежнему доступна. Исходники в корне репозитория относятся к ней.
