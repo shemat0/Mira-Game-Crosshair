@@ -1,0 +1,218 @@
+// Crosshair X static geometry. Rasterize each model independently so that its
+// local origin, visibility, opacity and stack position remain editable.
+use super::{Value, color, number};
+use crate::{
+    model::{Config, Layer, MAX_LAYERS},
+    render::rgb,
+};
+use tiny_skia::*;
+fn bounded(v: &Value, min: f64, max: f64, default: f32) -> Option<f32> {
+    if v.is_null() {
+        Some(default)
+    } else {
+        Some(number(v, min, max)? as f32)
+    }
+}
+fn models_layer(m: &Value, index: usize) -> Option<Layer> {
+    if m["type"] != "model" {
+        return None;
+    }
+    let scale = bounded(&m["layer"]["size"], 0.1, 8., 1.)?;
+    let (l, d, o) = (&m["line"], &m["dot"], &m["outline"]);
+    let diameter = bounded(&d["diameter"], 0., 128., 0.)?;
+    let len = bounded(&l["length"], 0., 200., 0.)?;
+    let gap = bounded(&l["offset"], 0., 200., 0.)?;
+    let width = bounded(&l["thickness"], 0., 64., 1.)?;
+    let outline = bounded(&o["thickness"], 0., 12., 0.)?;
+    let glow = bounded(&o["blur"], 0., 32., 0.)?;
+    let soft = bounded(&l["blur"], 0., 32., 0.)?;
+    let dot_soft = bounded(&d["blur"], 0., 32., 0.)?;
+    let mut rays = vec![];
+    if len > 0. && width > 0. {
+        let count = if l["armCount"].is_null() {
+            4
+        } else {
+            usize::try_from(l["armCount"].as_u64()?).ok()?
+        };
+        if !(1..=16).contains(&count) {
+            return None;
+        }
+        let rotation = bounded(&l["rotation"], -360., 360., 0.)?;
+        for i in 0..count {
+            let enabled = if let Some(ids) = l["visibleArms"].as_array() {
+                ids.iter().any(|id| id.as_u64() == Some(i as u64))
+            } else if let Some(names) = l["visible"].as_array() {
+                let dir = *["top", "right", "bottom", "left"].get(i)?;
+                names.iter().any(|n| n == dir)
+            } else {
+                true
+            };
+            if enabled {
+                rays.push(rotation + i as f32 * 360. / count as f32);
+            }
+        }
+    }
+    if rays.is_empty() && diameter == 0. {
+        return None;
+    }
+    let radius = if rays.is_empty() {
+        0.
+    } else {
+        gap + len + width
+    };
+    let half =
+        (radius.max(diameter * 0.5) + outline + 2. * glow.max(soft).max(dot_soft) + 2.).ceil();
+    if half > 512. || half * 2. * scale > 1024. {
+        return None;
+    }
+    let side = half as u32 * 2;
+    let mut out = Pixmap::new(side, side)?;
+    let mut paint_shape =
+        |path: &Path, tr: Transform, stroke: f32, style: &Value, blur: f32| -> Option<()> {
+            let opacity = bounded(&style["opacity"], 0., 1., 1.)?;
+            if opacity == 0. {
+                return Some(());
+            }
+            let [r, g, b] = rgb(&color(&style["color"])?);
+            let mut mask = Pixmap::new(side, side)?;
+            let mut ink = Paint::default();
+            ink.set_color_rgba8(255, 255, 255, 255);
+            if stroke > 0. {
+                mask.stroke_path(
+                    path,
+                    &ink,
+                    &Stroke {
+                        width: stroke,
+                        line_cap: LineCap::Round,
+                        line_join: LineJoin::Round,
+                        ..Default::default()
+                    },
+                    tr,
+                    None,
+                );
+            } else {
+                mask.fill_path(path, &ink, FillRule::Winding, tr, None);
+            }
+            let a = image::GrayImage::from_fn(side, side, |x, y| {
+                image::Luma([mask.pixel(x, y).unwrap().alpha()])
+            });
+            let alpha = if blur > 0. {
+                image::imageops::fast_blur(&a, blur * 0.5)
+            } else {
+                a
+            };
+            for (dst, &v) in mask.pixels_mut().iter_mut().zip(alpha.as_raw()) {
+                *dst =
+                    ColorU8::from_rgba(r, g, b, (v as f32 * opacity).round() as u8).premultiply();
+            }
+            out.draw_pixmap(
+                0,
+                0,
+                mask.as_ref(),
+                &PixmapPaint::default(),
+                Transform::identity(),
+                None,
+            );
+            Some(())
+        };
+    for edge in [true, false] {
+        if edge && (outline == 0. || o["opacity"].as_f64() == Some(0.)) {
+            continue;
+        }
+        let pad = if edge { outline } else { 0. };
+        for &angle in &rays {
+            let tr = Transform::from_rotate(angle).post_translate(half, half);
+            let mut path = PathBuilder::new();
+            let mut stroke = 0.;
+            let w = width / 2. + pad;
+            match l["shape"].as_str()? {
+                "rectangle" => {
+                    path.push_rect(Rect::from_ltrb(-w, -gap - len - pad, w, -gap + pad)?)
+                }
+                "triangle" => {
+                    path.move_to(0., -gap + pad);
+                    path.line_to(-w, -gap - len - pad);
+                    path.line_to(w, -gap - len - pad);
+                    path.close();
+                }
+                "chevronOut" | "chevronIn" => {
+                    let (s, c) = (bounded(&l["angle"], 1., 180., 90.)? * 0.5)
+                        .to_radians()
+                        .sin_cos();
+                    let x = s * len;
+                    let (tip, end) = if l["shape"] == "chevronOut" {
+                        (-gap, -gap + c * len)
+                    } else {
+                        (-gap, -gap - c * len)
+                    };
+                    let k = bounded(&l["roundness"], 0., 1., 0.)?;
+                    path.move_to(-x, end);
+                    path.line_to(-x * k, tip + (end - tip) * k);
+                    if k > 0. {
+                        path.quad_to(0., tip, x * k, tip + (end - tip) * k);
+                    }
+                    path.line_to(x, end);
+                    stroke = 2. * w;
+                }
+                _ => return None,
+            }
+            paint_shape(
+                &path.finish()?,
+                tr,
+                stroke,
+                if edge { o } else { l },
+                if edge { glow } else { soft },
+            )?;
+        }
+        if diameter > 0. {
+            let r = diameter * 0.5 + pad;
+            let mut path = PathBuilder::new();
+            match d["shape"].as_str()? {
+                "circle" => path.push_circle(0., 0., r),
+                "square" => path.push_rect(Rect::from_ltrb(-r, -r, r, r)?),
+                "diamond" => {
+                    path.move_to(0., -r);
+                    path.line_to(r, 0.);
+                    path.line_to(0., r);
+                    path.line_to(-r, 0.);
+                    path.close();
+                }
+                _ => return None,
+            }
+            paint_shape(
+                &path.finish()?,
+                Transform::from_translate(half, half),
+                0.,
+                if edge { o } else { d },
+                if edge { glow } else { dot_soft },
+            )?;
+        }
+    }
+    let label = if rays.is_empty() {
+        d["shape"].as_str()?
+    } else {
+        l["shape"].as_str()?
+    };
+    let mut layer = Layer::image(
+        format!("{} {}", label, index + 1),
+        &crate::render::rgba(&out),
+    );
+    layer.x = bounded(&m["position"]["x"], -512., 512., 0.)?.round() as i32;
+    layer.y = bounded(&m["position"]["y"], -512., 512., 0.)?.round() as i32;
+    layer.size = (side as f32 * scale).round().max(1.) as i32;
+    Some(layer)
+}
+pub(super) fn convert(models: &[Value]) -> Option<Config> {
+    if models.len() > MAX_LAYERS {
+        return None;
+    }
+    let mut c = Config {
+        Mode: 4,
+        ..Default::default()
+    };
+    for (i, m) in models.iter().enumerate() {
+        c.Layers.push(models_layer(m, i)?);
+    }
+    c.Active = c.Layers.len().saturating_sub(1);
+    Some(c)
+}

@@ -27,9 +27,70 @@ impl Default for CanvasPrefs {
         }
     }
 }
+pub const MAX_LAYERS: usize = 16;
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct Layer {
+    pub name: String,
+    pub png: String,
+    pub canvas: CanvasPrefs,
+    pub x: i32,
+    pub y: i32,
+    pub angle: i32,
+    pub size: i32,
+    pub opacity: i32,
+    pub visible: bool,
+}
+impl Layer {
+    pub fn blank(name: String) -> Self {
+        Self {
+            name,
+            png: String::new(),
+            canvas: CanvasPrefs::default(),
+            x: 0,
+            y: 0,
+            angle: 0,
+            size: 65,
+            opacity: 100,
+            visible: true,
+        }
+    }
+    pub fn image(name: String, img: &RgbaImage) -> Self {
+        let mut layer = Self::blank(name);
+        layer.png = encode(img);
+        layer.size = img.width().max(img.height()) as i32;
+        layer.canvas.Width = img.width() as i32;
+        layer.canvas.Height = img.height() as i32;
+        layer.canvas.Huge = layer.size > 256;
+        layer
+    }
+    pub fn normalize(&mut self) {
+        self.x = self.x.clamp(-512, 512);
+        self.y = self.y.clamp(-512, 512);
+        self.size = self.size.clamp(1, 1024);
+        self.angle = self.angle.clamp(0, 360);
+        self.opacity = self.opacity.clamp(0, 100);
+        self.canvas.Width = self.canvas.Width.clamp(1, 1024);
+        self.canvas.Height = self.canvas.Height.clamp(1, 1024);
+        self.canvas.Huge |= self.canvas.Width.max(self.canvas.Height) > 256;
+        self.canvas.Zoom = self
+            .canvas
+            .Zoom
+            .clamp(1, if self.canvas.Huge { 32 } else { 8 });
+        self.canvas.Background = self.canvas.Background.clamp(0, 3);
+        self.name = self
+            .name
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(28)
+            .collect()
+    }
+}
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Config {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub Layers: Vec<Layer>,
+    pub Active: usize,
     pub English: bool,
     pub Canvas: CanvasPrefs,
     pub Length: i32,
@@ -52,6 +113,7 @@ pub struct Config {
     pub Visible: bool,
     pub Color: String,
     pub Mode: i32,
+    pub BaseMode: i32,
     pub X: i32,
     pub Y: i32,
     pub Vertical: i32,
@@ -89,6 +151,8 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
+            Layers: Vec::new(),
+            Active: 0,
             English: Default::default(),
             Canvas: CanvasPrefs::default(),
             Length: 10,
@@ -111,6 +175,7 @@ impl Default for Config {
             Visible: true,
             Color: "#5EF2BA".into(),
             Mode: Default::default(),
+            BaseMode: 0,
             X: Default::default(),
             Y: Default::default(),
             Vertical: 10,
@@ -248,7 +313,12 @@ pub fn preset(n: usize) -> Config {
 }
 impl Config {
     pub fn normalize(&mut self) {
-        self.Mode = self.Mode.clamp(0, 3);
+        self.Mode = self.Mode.clamp(0, 4);
+        self.Layers.truncate(MAX_LAYERS);
+        for layer in &mut self.Layers {
+            layer.normalize();
+        }
+        self.Active = self.Active.min(self.Layers.len().saturating_sub(1));
         self.Monitor = self.Monitor.max(0);
         for n in [
             &mut self.Length,
@@ -301,8 +371,46 @@ impl Config {
             .clamp(1, if self.Canvas.Huge { 32 } else { 8 });
         self.Canvas.Background = self.Canvas.Background.clamp(0, 3);
     }
+    pub fn enter_editor(&mut self) {
+        if self.Mode < 2 {
+            self.BaseMode = self.Mode;
+        }
+        if matches!(self.Mode, 2 | 3) || self.Layers.is_empty() {
+            let image = self.Mode == 3;
+            let mut l = Layer::blank(
+                if self.English {
+                    if image { "Image" } else { "Drawing" }
+                } else if image {
+                    "Картинка"
+                } else {
+                    "Рисунок"
+                }
+                .into(),
+            );
+            if image {
+                if let Some(img) = decode(&self.Picture) {
+                    l = Layer::image(l.name, &img);
+                }
+                l.angle = self.ArtAngle;
+            } else if self.Mode == 2 || !self.Drawing.is_empty() {
+                l.png = self.Drawing.clone();
+                l.canvas = self.Canvas.clone();
+            }
+            if self.Mode >= 2 {
+                l.size = self.ArtSize;
+                l.opacity = self.Alpha;
+            }
+            self.Layers = vec![l];
+            self.Active = 0;
+        }
+        self.Mode = 4;
+    }
     pub fn apply(&mut self, mut a: Self) {
         a.normalize();
+        if a.Mode < 2 {
+            a.Layers = std::mem::take(&mut self.Layers);
+            a.Active = self.Active;
+        }
         a.Monitor = self.Monitor;
         a.X = self.X;
         a.Y = self.Y;

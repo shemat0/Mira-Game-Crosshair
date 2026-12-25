@@ -114,6 +114,9 @@ fn square(side: i32) -> Pixmap {
 }
 pub fn render(c: &Config, art: Option<&image::RgbaImage>, zoom: f32) -> Pixmap {
     let adv = c.Mode == 1;
+    if c.Mode == 4 {
+        return compose(c, zoom);
+    }
     let k = c.Scale as f32 * zoom / 100.;
     let mut out;
     if c.Mode >= 2 {
@@ -301,6 +304,59 @@ pub fn render(c: &Config, art: Option<&image::RgbaImage>, zoom: f32) -> Pixmap {
         for b in out.data_mut() {
             *b = (*b as i32 * c.Alpha.clamp(0, 100) / 100) as u8
         }
+    }
+    out
+}
+
+pub fn rgba(p: &Pixmap) -> image::RgbaImage {
+    image::RgbaImage::from_fn(p.width(), p.height(), |x, y| {
+        let v = p.pixel(x, y).unwrap().demultiply();
+        image::Rgba([v.red(), v.green(), v.blue(), v.alpha()])
+    })
+}
+pub fn extent(c: &Config) -> f32 {
+    c.Layers
+        .iter()
+        .filter(|l| l.visible && !l.png.is_empty())
+        .map(|l| {
+            let (s, co) = (l.angle as f32).to_radians().sin_cos();
+            let r = l.size as f32 * 0.5 * (s.abs() + co.abs());
+            l.x.abs().max(l.y.abs()) as f32 + r
+        })
+        .fold(1., f32::max)
+        .ceil()
+        .min(1024.)
+}
+fn compose(c: &Config, zoom: f32) -> Pixmap {
+    let half = (extent(c) * zoom).ceil().clamp(1., 1024.);
+    let mut out = square(half as i32 * 2);
+    for l in c
+        .Layers
+        .iter()
+        .filter(|l| l.visible && l.opacity > 0 && !l.png.is_empty())
+    {
+        let Some(img) = decode(&l.png) else { continue };
+        let (w, h) = img.dimensions();
+        let mut src = Pixmap::new(w, h).unwrap();
+        for (dst, pixel) in src.pixels_mut().iter_mut().zip(img.pixels()) {
+            let [r, g, b, a] = pixel.0;
+            *dst = ColorU8::from_rgba(r, g, b, a).premultiply();
+        }
+        let k = l.size as f32 * zoom / w.max(h) as f32;
+        let tr = Transform::from_translate(-(w as f32) * 0.5, -(h as f32) * 0.5)
+            .post_scale(k, k)
+            .post_rotate(l.angle as f32)
+            .post_translate(half + l.x as f32 * zoom, half + l.y as f32 * zoom);
+        let paint = PixmapPaint {
+            opacity: l.opacity as f32 / 100.,
+            quality: if k < 1. || l.angle % 90 != 0 {
+                FilterQuality::Bilinear
+            } else {
+                FilterQuality::Nearest
+            },
+            ..Default::default()
+        };
+        out.draw_pixmap(0, 0, src.as_ref(), &paint, tr, None);
     }
     out
 }

@@ -4,6 +4,8 @@ use std::{
     io::{Cursor, Read},
     path::Path,
 };
+#[path = "import/layers.rs"]
+mod layers;
 const MAX: u64 = 256 * 1024;
 pub fn load(path: &Path) -> Option<(String, Config)> {
     let mut bytes = Vec::new();
@@ -69,7 +71,15 @@ fn color(v: &Value) -> Option<String> {
 }
 fn parse(bytes: &[u8]) -> Option<(String, Config)> {
     let obj: Value = serde_json::from_slice(bytes).ok()?;
-    let [m] = obj["model"].as_array()?.as_slice() else {
+    let models = obj["model"].as_array()?;
+    if models.len() > 1 {
+        let name = obj["name"]
+            .as_str()
+            .filter(|n| valid(n))
+            .unwrap_or("Imported");
+        return Some((name.into(), layers::convert(models)?));
+    }
+    let [m] = models.as_slice() else {
         return None;
     };
     if m["type"] != "model" || m["layer"]["size"].as_f64() != Some(1.) {

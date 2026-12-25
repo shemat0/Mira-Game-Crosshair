@@ -1,4 +1,4 @@
-# Crosshair Mira 0.3.0-beta.5
+# Crosshair Mira 0.3.0-beta.6
 
 **English** · [Русский](README.ru.md)
 
@@ -33,8 +33,10 @@ Click the gear at the top center of the editor. Choose English or Russian to swi
 
 - **Simple** offers six quick shapes plus controls for lines, a center dot and a ring.
 - **Advanced** gives inner and outer lines separate lengths, thicknesses, gaps, angles and opacity. Enable separate horizontal and vertical lengths to adjust each axis. Scroll down for more controls.
-- **Draw** opens a transparent 65 × 65 canvas. Click **Canvas** to change its dimensions, background, grid or center guides. Each side can be 8–256 pixels, or up to 1024 with **Large canvas** enabled. Keep the drawing centered or scale it to fit. **Undo** also reverses a resize. Zoom up to 8× or 32× on a large canvas. Hold the right mouse button to pan.
-- **Image** accepts PNG, JPEG, BMP and the first frame of a GIF, up to 20 MB and 32 megapixels. The app stores a copy up to 1024 pixels on its longest side. Use PNG for transparency.
+- **Editor** combines up to 16 layers. Add drawings, images or a raster copy of the last Simple or Advanced crosshair. Rename, hide, duplicate and reorder layers. Drag the selected layer in the preview or enter X/Y, size, rotation and opacity.
+
+**Draw** opens a transparent 65 × 65 canvas. Click **Canvas** to change its dimensions, background, grid or center guides. Each side can be 8–256 pixels, or up to 1024 with **Large canvas** enabled. Keep the drawing centered or scale it to fit. **Undo** also reverses a resize. Zoom up to 8× or 32× on a large canvas. Hold the right mouse button to pan.
+**Image** accepts PNG, JPEG, BMP and the first frame of a GIF, up to 20 MB and 32 megapixels. The app stores a copy up to 1024 pixels on its longest side. Use PNG for transparency.
 
 Preview zoom affects only the editor. **Size** controls the overlay in pixels. Drawings and images can reach 1024 px. For geometric shapes the size follows the longest side, including rotation and outline. The maximum is 10.24 times the original size, rounded to the nearest pixel.
 
@@ -51,16 +53,16 @@ The beta stores settings and presets in `%LOCALAPPDATA%\CrosshairMira`. On first
 
 ### Import from Crosshair X
 
-Open **Presets** → **Import ZIP / JSON** and choose a mod.io ZIP or the JSON of one crosshair. Mira creates a new preset, adds a number for duplicate names, applies it and opens the Advanced editor. Save your current design before importing if you want to restore it later.
+Open **Presets** → **Import ZIP / JSON** and choose a mod.io ZIP or the JSON of one crosshair. Mira creates a new preset, adds a number for duplicate names and applies it. Save your current design before importing if you want to restore it later.
 
-The importer handles static geometry for one model up to 256 KiB. Adjust dot blur and color in **Center & outline** and outward chevrons, their angle and roundness in **Inner lines**. Firing effects and source offsets are ignored. Dimensions are rounded to whole pixels. Blur and line shapes may look different. Archives are read in memory without extraction to disk.
+One model opens in Advanced mode. For 2–16 models, Editor creates a separate raster layer with its own offset for each model. You can edit the pixels of each layer. Layers do not retain source shape controls or firing effects. Blur and line shapes may differ. The JSON limit is 256 KiB. ZIP files are read in memory without extraction to disk.
 
 ### Preset files
 
 The Presets tab combines two directories under %LOCALAPPDATA%\CrosshairMira. Settings has a button for each.
 
-- **Presets** stores Simple, Advanced and imported image crosshairs.
-- **Drawings** stores crosshairs made in Draw mode.
+- **Presets** stores Simple and Advanced crosshairs and legacy image presets.
+- **Drawings** stores Editor projects with all their layers and legacy drawings. Each preset is limited to 8 MiB.
 
 Each preset has its own file. For example, Mint 2 is saved as Mint 2.mira. Use up to 36 English or Russian letters, digits, internal spaces, hyphens and underscores. Windows device names and case-insensitive duplicates across both folders are blocked. Updating a preset after changing its type moves the file to the appropriate directory.
 
@@ -74,5 +76,5 @@ To regenerate the bundled widget, run `.\gamebar\build.ps1` with MSVC x64 and Wi
 
 ### SHA-256
 
-- Crosshair Mira.exe  `d41a00298768d982ae54c35e235190057024dc917de6cca95142abebfdab5f4c`
-- CrosshairMira-Setup.msi  `189c5cdd17fb1bf348824be431aa37c7287503e25db4ea8992b2f7739dc3c319`
+- Crosshair Mira.exe  `3c4094a3323a6c5cdb1daceece18b81dc7bcc7a3bb22c1e499b1c364f617ac67`
+- CrosshairMira-Setup.msi  `bfcd0c1566e2db45e06ecea92ad162c4fa1d710072f6e2eb0abca3ce5db2f82b`

@@ -257,23 +257,29 @@ impl App {
         for (n, title) in [
             t("Простой", "Simple"),
             t("Расширенный", "Advanced"),
-            t("Рисунок", "Draw"),
-            t("Картинка", "Image"),
+            t("Редактор", "Editor"),
         ]
         .iter()
         .enumerate()
         {
             if btn(
                 ui,
-                rect(480. + 124. * n as f32, 154., 119., 35.),
+                rect(480. + 165. * n as f32, 154., 160., 35.),
                 title,
-                self.c.Mode == n as i32,
+                self.c.Mode.min(2) == n as i32,
             ) {
-                self.c.Mode = n as i32;
+                if n == 2 {
+                    self.c.enter_editor();
+                } else {
+                    self.c.Mode = n as i32;
+                }
                 self.page = 0;
             }
         }
-        if self.c.Mode != 3 {
+        if self.c.Mode >= 2 {
+            self.c.enter_editor();
+            self.layer_panel(ui);
+        } else {
             for (n, s) in [
                 "#5EF2BA", "#45DFFF", "#987BFF", "#FF659B", "#FF4949", "#FFCE42", "#FFFFFF",
                 "#111111",
@@ -302,19 +308,17 @@ impl App {
             if child.color_edit_button_srgb(&mut clr).changed() {
                 self.c.Color = hex(clr)
             }
-        }
-        let c = &mut self.c;
-        let mut child = ui.new_child(UiBuilder::new().max_rect(rect(482., 244., 486., 137.)));
-        child.spacing_mut().item_spacing.y = 6.;
-        row(
-            &mut child,
-            t("Непрозрачность", "Opacity"),
-            &mut c.Alpha,
-            0,
-            100,
-            "%",
-        );
-        if c.Mode < 2 {
+            let c = &mut self.c;
+            let mut child = ui.new_child(UiBuilder::new().max_rect(rect(482., 244., 486., 137.)));
+            child.spacing_mut().item_spacing.y = 6.;
+            row(
+                &mut child,
+                t("Непрозрачность", "Opacity"),
+                &mut c.Alpha,
+                0,
+                100,
+                "%",
+            );
             let base = bounds(c).0;
             let max = (base * 10.24).round() as i32;
             let mut px = (base as f64 * c.Scale / 100.).round() as i32;
@@ -341,27 +345,6 @@ impl App {
                 5,
                 "px",
             );
-        } else {
-            row(
-                &mut child,
-                t("Размер", "Size"),
-                &mut c.ArtSize,
-                4,
-                1024,
-                "px",
-            );
-            if c.Mode == 3 {
-                row(
-                    &mut child,
-                    t("Поворот", "Rotation"),
-                    &mut c.ArtAngle,
-                    0,
-                    360,
-                    "°",
-                );
-            }
-        }
-        if c.Mode < 2 {
             line(ui, 482., 358., 484.);
             let titles = if c.Mode == 1 {
                 [
@@ -388,60 +371,34 @@ impl App {
                     .id_salt(("controls", c.Mode, self.page)),
             );
             ScrollArea::vertical().show(&mut child, |u| section(u, c, self.page));
-        } else if c.Mode == 2 {
-            self.canvas.ui(ui, c);
-        } else {
-            if btn(
-                ui,
-                rect(480., 202., 490., 34.),
-                t("Выбрать картинку…", "Choose image…"),
-                true,
-            ) {
-                if let Some(path) = win::pick(self.hwnd) {
-                    match import(&path) {
-                        Some(img) => {
-                            c.Picture = encode(&img);
-                            self.photo = Some(img);
-                            self.notice.clear()
-                        }
-                        None => {
-                            self.notice =
-                                t("Не удалось открыть изображение", "Could not load image").into()
-                        }
-                    }
-                }
-            }
-            if self.photo.is_none() {
-                self.photo = decode(&c.Picture)
-            }
-            if let Some(img) = &self.photo {
-                let s = 195. / img.width().max(img.height()) as f32;
-                let mut tmp = c.clone();
-                tmp.ArtSize = (s * img.width().max(img.height()) as f32) as i32;
-                tmp.ArtAngle = 0;
-                tmp.Alpha = 100;
-                let tex = texture(ui, &render(&tmp, Some(img), 1.));
-                drawtex(ui, &tex, rect(492., 365., 455., 202.), 1.);
-                if btn(
-                    ui,
-                    rect(483., 615., 484., 35.),
-                    t("Убрать картинку", "Remove image"),
-                    false,
-                ) {
-                    c.Picture.clear();
-                    self.photo = None;
-                }
-            }
-            text(
-                ui,
-                487.,
-                590.,
-                "PNG · JPEG · BMP · GIF    /    20 MB · 32 MP",
-                14.,
-                MUTED,
-            );
         }
-        let scene = rect(30., 136., 416., 344.);
+        let editing = self.c.Mode == 4;
+        let scene = rect(30., 136., 416., if editing { 231. } else { 344. });
+        let preview_scale = if editing {
+            let fit = (scene.height() - 18.) / (extent(&self.c) * 2.);
+            let scale = fit.min(1.) * self.c.Zoom as f32;
+            let response = ui.interact(
+                scene.shrink2(vec2(0., 47.)),
+                Id::new("move-layer"),
+                Sense::drag(),
+            );
+            if response.dragged_by(PointerButton::Primary) {
+                let layer = &mut self.c.Layers[self.c.Active];
+                let key = response.id.with("origin");
+                if response.drag_started() {
+                    ui.data_mut(|d| d.insert_temp(key, (layer.x, layer.y, scale)));
+                }
+                let (x, y, start_scale) = ui
+                    .data(|d| d.get_temp::<(i32, i32, f32)>(key))
+                    .unwrap_or((layer.x, layer.y, scale));
+                let delta = response.total_drag_delta().unwrap_or_default() / start_scale;
+                layer.x = (x + delta.x.round() as i32).clamp(-512, 512);
+                layer.y = (y + delta.y.round() as i32).clamp(-512, 512);
+            }
+            scale
+        } else {
+            self.c.Zoom as f32
+        };
         let bg = [
             Color32::from_rgb(25, 38, 47),
             Color32::from_gray(224),
@@ -453,7 +410,7 @@ impl App {
             for n in -8i32..=8 {
                 let p = scene.center() + Vec2::splat(n as f32 * 24.);
                 ui.painter().vline(p.x, scene.y_range(), stroke);
-                if n.abs() <= 6 {
+                if n.abs() <= if editing { 4 } else { 6 } {
                     ui.painter().hline(scene.x_range(), p.y, stroke);
                 }
             }
@@ -465,12 +422,7 @@ impl App {
             let pix = self.raster();
             self.preview = Some((self.c.clone(), texture(ui, &pix)));
         }
-        drawtex(
-            ui,
-            &self.preview.as_ref().unwrap().1,
-            scene,
-            self.c.Zoom as f32,
-        );
+        drawtex(ui, &self.preview.as_ref().unwrap().1, scene, preview_scale);
         text(
             ui,
             48.,
@@ -495,7 +447,7 @@ impl App {
         for (i, n) in [1, 2, 4, 8].iter().enumerate() {
             if btn(
                 ui,
-                rect(120. + 46. * i as f32, 436., 42., 31.),
+                rect(120. + 46. * i as f32, scene.bottom() - 44., 42., 31.),
                 &format!("{n}×"),
                 self.c.Zoom == *n,
             ) {
@@ -503,39 +455,41 @@ impl App {
             }
         }
         ui.place(
-            rect(308., 436., 50., 31.),
+            rect(308., scene.bottom() - 44., 50., 31.),
             DragValue::new(&mut self.c.Zoom).range(1..=8).suffix("×"),
         );
-        card(ui, rect(30., 492., 416., 108.));
-        text(
-            ui,
-            48.,
-            516.,
-            t("Готовые формы", "Quick shapes"),
-            17.,
-            WHITE,
-        );
-        if self.icons.is_empty() {
-            for n in 0..6 {
-                self.icons.push(texture(ui, &render(&preset(n), None, 1.)))
+        if !editing {
+            card(ui, rect(30., 492., 416., 108.));
+            text(
+                ui,
+                48.,
+                516.,
+                t("Готовые формы", "Quick shapes"),
+                17.,
+                WHITE,
+            );
+            if self.icons.is_empty() {
+                for n in 0..6 {
+                    self.icons.push(texture(ui, &render(&preset(n), None, 1.)))
+                }
             }
-        }
-        for i in 0..6 {
-            let r = rect(48. + 64. * i as f32, 537., 57., 46.);
-            if btn(ui, r, "", false) {
-                let mut a = preset(i);
-                a.Color = self.c.Color.clone();
-                a.Alpha = self.c.Alpha;
-                self.c.apply(a);
-                self.page = if i == 1 {
-                    1
-                } else if i == 2 {
-                    2
-                } else {
-                    0
-                };
+            for i in 0..6 {
+                let r = rect(48. + 64. * i as f32, 537., 57., 46.);
+                if btn(ui, r, "", false) {
+                    let mut a = preset(i);
+                    a.Color = self.c.Color.clone();
+                    a.Alpha = self.c.Alpha;
+                    self.c.apply(a);
+                    self.page = if i == 1 {
+                        1
+                    } else if i == 2 {
+                        2
+                    } else {
+                        0
+                    };
+                }
+                drawtex(ui, &self.icons[i], r, 1.);
             }
-            drawtex(ui, &self.icons[i], r, 1.);
         }
         card(ui, rect(30., 612., 416., 92.));
         text(
@@ -661,7 +615,7 @@ impl App {
         }
     }
 }
-fn import(p: &std::path::Path) -> Option<RgbaImage> {
+pub(super) fn import(p: &std::path::Path) -> Option<RgbaImage> {
     if p.metadata().ok()?.len() > 20 * 1024 * 1024 {
         return None;
     }

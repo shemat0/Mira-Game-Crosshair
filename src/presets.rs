@@ -79,7 +79,8 @@ struct MiraPreset {
     style: Config,
 }
 fn check(c: &mut Config) -> io::Result<()> {
-    if !(0..=3).contains(&c.Mode)
+    if !(0..=4).contains(&c.Mode)
+        || c.Layers.len() > crate::model::MAX_LAYERS
         || [&c.Color, &c.EdgeColor, &c.OuterColor]
             .iter()
             .any(|s| s.len() > 16)
@@ -87,6 +88,22 @@ fn check(c: &mut Config) -> io::Result<()> {
         return Err(invalid());
     }
     c.normalize();
+    if c.Mode == 4 {
+        if c.Layers.iter().all(|l| l.png.is_empty()) {
+            return Err(invalid());
+        }
+        for layer in &c.Layers {
+            if !layer.png.is_empty()
+                && decode(&layer.png).ok_or_else(invalid)?.dimensions()
+                    != (layer.canvas.Width as u32, layer.canvas.Height as u32)
+            {
+                return Err(invalid());
+            }
+        }
+    } else {
+        c.Layers.clear();
+        c.Active = 0;
+    }
     if c.Mode == 2 {
         let img = decode(&c.Drawing).ok_or_else(invalid)?;
         if img.dimensions() != (c.Canvas.Width as u32, c.Canvas.Height as u32) {
@@ -115,7 +132,7 @@ fn parse(s: &str) -> io::Result<Config> {
     Ok(preset.style)
 }
 fn category(c: &Config) -> usize {
-    usize::from(c.Mode == 2)
+    usize::from(matches!(c.Mode, 2 | 4))
 }
 pub struct Store {
     root: PathBuf,

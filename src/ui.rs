@@ -9,6 +9,7 @@ use image::RgbaImage;
 use std::path::PathBuf;
 use windows_sys::Win32::Foundation::HWND;
 mod editor;
+mod layers;
 mod paint;
 use paint::Canvas;
 const BG: Color32 = Color32::from_rgb(16, 18, 22);
@@ -163,6 +164,7 @@ pub struct App {
     icons: Vec<TextureHandle>,
     thumbs: Vec<TextureHandle>,
     canvas: Canvas,
+    remove_layer: Option<usize>,
     photo: Option<RgbaImage>,
     saved: Option<Config>,
 }
@@ -220,6 +222,7 @@ impl App {
             icons: vec![],
             thumbs: vec![],
             canvas: Canvas::default(),
+            remove_layer: None,
             photo: None,
             saved: None,
         })
@@ -242,7 +245,11 @@ impl App {
         self.icons.clear();
         self.thumbs.clear();
         self.preview = None;
-        self.canvas.release(&mut self.c);
+        if self.c.Mode == 4 && !self.c.Layers.is_empty() {
+            self.edit_pixels(None);
+        } else {
+            self.canvas.release(&mut self.c);
+        }
         self.photo = None;
         self.lib = None;
     }
@@ -343,6 +350,7 @@ impl App {
         Some(entries[idx].Name.clone())
     }
     fn go(&mut self, tab: i32) {
+        self.remove_layer = None;
         self.tab = tab;
         self.confirm = None;
         self.capture = false;
@@ -758,7 +766,11 @@ impl App {
                         self.notice = failure.into();
                     }
                 } else {
-                    self.notice=tr("Нужен один статичный прицел Crosshair X с поддерживаемыми параметрами (до 256 КиБ).","Choose a supported single Crosshair X model (up to 256 KiB).").into();
+                    self.notice = tr(
+                        "Проверьте ZIP или JSON. Поддерживается до 16 слоёв и 256 КиБ.",
+                        "Check ZIP or JSON. Up to 16 layers and 256 KiB.",
+                    )
+                    .into();
                 }
             }
         }
@@ -797,7 +809,8 @@ impl App {
                 .any(|e| e.Name.to_lowercase() == name.to_lowercase())
             {
                 self.notice = tr("Введите уникальное название", "Enter a unique name").into()
-            } else if (self.c.Mode == 2 && self.c.Drawing.is_empty())
+            } else if (self.c.Mode == 4 && self.c.Layers.iter().all(|l| l.png.is_empty()))
+                || (self.c.Mode == 2 && self.c.Drawing.is_empty())
                 || (self.c.Mode == 3 && self.c.Picture.is_empty())
             {
                 self.notice = tr(
@@ -852,7 +865,9 @@ impl App {
                     } else {
                         decode(&a.Picture)
                     };
-                    let zoom = if a.Mode >= 2 {
+                    let zoom = if a.Mode == 4 {
+                        (22. / extent(a)).min(2.)
+                    } else if a.Mode >= 2 {
                         44. / a.ArtSize as f32
                     } else {
                         (21. / (bounds(a).1 * a.Scale as f32 / 100.).max(1.)).min(2.)
@@ -939,6 +954,10 @@ impl App {
 }
 fn snapshot(c: &Config) -> Config {
     let mut a = c.clone();
+    if c.Mode != 4 {
+        a.Layers.clear();
+        a.Active = 0;
+    }
     if c.Mode != 2 {
         a.Drawing.clear()
     }
@@ -1042,14 +1061,37 @@ mod tests {
         click!(658., 175.);
         assert_eq!(app.c.Mode, 1);
         frame(&mut app, vec![], "advanced");
-        click!(777., 175.);
-        assert_eq!(app.c.Mode, 2);
+        click!(877., 175.);
+        assert_eq!(app.c.Mode, 4);
         click!(620., 445.);
         click!(692., 501.);
-        let before = app.c.Drawing.clone();
+        let before = app.c.Layers[0].png.clone();
         let img = decode(&before).unwrap();
         assert_eq!(img.pixels().filter(|v| v[3] > 0).count(), 2);
         frame(&mut app, vec![], "draw");
+        click!(542., 218.);
+        assert_eq!(app.c.Layers.len(), 2);
+        click!(628., 461.);
+        assert_eq!(app.c.Layers[0].png, before);
+        assert_ne!(app.c.Layers[1].png, before);
+        click!(371., 440.);
+        assert!(!app.c.Layers[1].visible);
+        click!(176., 484.);
+        assert_eq!(app.c.Active, 0);
+        click!(181., 400.);
+        assert_eq!(app.c.Active, 1);
+        assert_eq!(app.c.Layers[1].png, before);
+        click!(263., 400.);
+        assert_eq!(app.c.Active, 0);
+        click!(871., 217.);
+        assert_eq!(app.c.Layers.len(), 3);
+        frame(&mut app, vec![], "stack");
+        click!(527., 175.);
+        assert_eq!(app.c.Mode, 0);
+        click!(881., 175.);
+        assert_eq!(app.c.Layers.len(), 3);
+        assert_eq!(app.c.Active, 2);
+
         click!(505., 40.);
         assert_eq!(app.tab, 4);
         click!(782., 452.);
@@ -1064,11 +1106,12 @@ mod tests {
         app.save();
         let saved = App::from_dir(std::ptr::null_mut(), true, true, dir.clone()).unwrap();
         assert!(saved.c.English && !saved.c.Visible && !saved.choice);
-        assert_eq!(saved.c.Drawing, before);
+        assert_eq!(saved.c.Layers, app.c.Layers);
+        assert_eq!(saved.c.Layers[0].png, before);
         assert!(dir.join("Drawings/Mira Русский.mira").is_file());
         let (library, skipped) = Store::open(&dir).unwrap().list().unwrap();
         assert!(!skipped);
-        assert_eq!(library.Items.Entry[0].Style.Drawing, before);
+        assert_eq!(library.Items.Entry[0].Style.Layers[0].png, before);
         std::fs::remove_dir_all(dir.parent().unwrap()).unwrap();
     }
 }

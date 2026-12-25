@@ -368,7 +368,7 @@ impl Canvas {
             DragValue::new(&mut self.brush).range(1..=64).suffix(" px"),
         );
         ui.place(
-            rect(788., 561., 165., 30.),
+            rect(788., 561., 165., 26.),
             Slider::new(&mut self.brush, 1..=64).show_value(false),
         );
         if btn(
