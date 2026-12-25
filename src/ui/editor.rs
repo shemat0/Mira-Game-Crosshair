@@ -253,6 +253,11 @@ impl App {
     pub(super) fn editor(&mut self, ui: &mut Ui) {
         let en = self.c.English;
         let t = |a, b| l(en, a, b);
+        let extra = if self.c.Mode >= 2 {
+            super::layers::extra(ui)
+        } else {
+            0.
+        };
         if self.c.Mode < 2 {
             card(ui, rect(462., 136., 528., 568.));
         }
@@ -266,7 +271,7 @@ impl App {
         {
             if btn(
                 ui,
-                rect(480. + 165. * n as f32, 154., 160., 35.),
+                rect(480. + extra + 165. * n as f32, 154., 160., 35.),
                 title,
                 self.c.Mode.min(2) == n as i32,
             ) {

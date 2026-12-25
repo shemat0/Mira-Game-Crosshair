@@ -6,9 +6,14 @@ pub(super) struct Studio {
     pan: Vec2,
     pub(super) thumbs: Vec<(String, Option<TextureHandle>)>,
     scroll: bool,
+    gallery: bool,
+    samples: Vec<TextureHandle>,
 }
-pub(super) fn board() -> Rect {
-    rect(234., 202., 504., 504.)
+pub(super) fn extra(ui: &Ui) -> f32 {
+    (ui.ctx().content_rect().width() - 1020.).max(0.)
+}
+pub(super) fn board(ui: &Ui) -> Rect {
+    rect(234., 202., 504. + extra(ui), 504.)
 }
 fn field(
     ui: &mut Ui,
@@ -26,8 +31,9 @@ fn field(
     );
 }
 fn color(ui: &mut Ui, y: f32, value: &mut String) {
+    let dx = extra(ui);
     let mut c = rgb(value);
-    let mut picker = ui.new_child(UiBuilder::new().max_rect(rect(764., y, 56., 29.)));
+    let mut picker = ui.new_child(UiBuilder::new().max_rect(rect(764. + dx, y, 56., 29.)));
     picker.spacing_mut().interact_size = vec2(54., 28.);
     if picker.color_edit_button_srgb(&mut c).changed() {
         *value = hex(c);
@@ -37,7 +43,7 @@ fn color(ui: &mut Ui, y: f32, value: &mut String) {
         .data(|d| d.get_temp::<String>(id))
         .unwrap_or_else(|| value.clone());
     let edit = ui.place(
-        rect(830., y, 140., 28.),
+        rect(830. + dx, y, 140., 28.),
         TextEdit::singleline(&mut typed).id(id).char_limit(7),
     );
     if edit.has_focus() {
@@ -96,10 +102,11 @@ impl App {
         ui.visuals_mut().widgets.inactive.bg_stroke =
             Stroke::new(1.0f32, Color32::from_rgb(59, 67, 78));
         ui.visuals_mut().widgets.inactive.bg_fill = TILE;
+        let dx = extra(ui);
         let len = self.c.Layers.len();
         let i = self.c.Active;
         card(ui, rect(30., 202., 194., 555.));
-        card(ui, rect(748., 202., 242., 555.));
+        card(ui, rect(748. + dx, 202., 242., 555.));
         text(
             ui,
             32.,
@@ -319,7 +326,7 @@ impl App {
         {
             if btn(
                 ui,
-                rect(764. + 106. * n as f32, 218., 100., 33.),
+                rect(764. + dx + 106. * n as f32, 218., 100., 33.),
                 title,
                 drawing == (n == 1),
             ) {
@@ -338,16 +345,16 @@ impl App {
         }
         let layer = &mut self.c.Layers[i];
         ui.place(
-            rect(764., 264., 206., 30.),
+            rect(764. + dx, 264., 206., 30.),
             TextEdit::singleline(&mut layer.name)
                 .char_limit(24)
                 .hint_text(t("Имя слоя", "Layer name")),
         );
-        field(ui, 764., 314., "X", &mut layer.x, -512..=512, " px");
-        field(ui, 872., 314., "Y", &mut layer.y, -512..=512, " px");
+        field(ui, 764. + dx, 314., "X", &mut layer.x, -512..=512, " px");
+        field(ui, 872. + dx, 314., "Y", &mut layer.y, -512..=512, " px");
         field(
             ui,
-            764.,
+            764. + dx,
             376.,
             t("Размер", "Size"),
             &mut layer.size,
@@ -356,22 +363,22 @@ impl App {
         );
         field(
             ui,
-            872.,
+            872. + dx,
             376.,
             t("Поворот", "Rotation"),
             &mut layer.angle,
             0..=360,
             "°",
         );
-        line(ui, 764., 434., 206.);
+        line(ui, 764. + dx, 434., 206.);
         if self.studio.paint && !param {
             self.edit_pixels(Some(ui));
             color(ui, 711., &mut self.c.Color);
-            text(ui, 245., 735., t("Зум", "Zoom"), 13., MUTED);
+            text(ui, 245. + dx / 2., 735., t("Зум", "Zoom"), 13., MUTED);
         } else {
             field(
                 ui,
-                764.,
+                764. + dx,
                 454.,
                 t("Видимость", "Opacity"),
                 &mut layer.opacity,
@@ -382,7 +389,7 @@ impl App {
                 let old = d.clone();
                 field(
                     ui,
-                    872.,
+                    872. + dx,
                     454.,
                     t("Размытие", "Blur"),
                     &mut d.blur,
@@ -393,7 +400,7 @@ impl App {
                 let cross = d.kind == 0;
                 field(
                     ui,
-                    764.,
+                    764. + dx,
                     557.,
                     if cross {
                         t("Длина", "Length")
@@ -406,7 +413,7 @@ impl App {
                 );
                 field(
                     ui,
-                    872.,
+                    872. + dx,
                     557.,
                     if cross {
                         t("Толщина", "Thickness")
@@ -419,7 +426,7 @@ impl App {
                 );
                 field(
                     ui,
-                    764.,
+                    764. + dx,
                     617.,
                     t("Обводка", "Outline"),
                     &mut d.outline,
@@ -429,7 +436,7 @@ impl App {
                 if cross {
                     field(
                         ui,
-                        872.,
+                        872. + dx,
                         617.,
                         t("Отступ", "Gap"),
                         &mut d.gap,
@@ -438,7 +445,7 @@ impl App {
                     );
                     field(
                         ui,
-                        764.,
+                        764. + dx,
                         681.,
                         t("Точка", "Center dot"),
                         &mut d.dot,
@@ -447,13 +454,18 @@ impl App {
                     );
                     if btn(
                         ui,
-                        rect(872., 674., 98., 31.),
+                        rect(872. + dx, 674., 98., 31.),
                         t("Скруглить", "Round"),
                         d.round,
                     ) {
                         d.round = !d.round;
                     }
-                    if btn(ui, rect(872., 711., 98., 31.), t("Верх", "Top arm"), d.top) {
+                    if btn(
+                        ui,
+                        rect(872. + dx, 711., 98., 31.),
+                        t("Верх", "Top arm"),
+                        d.top,
+                    ) {
                         d.top = !d.top;
                     }
                 } else {
@@ -463,7 +475,7 @@ impl App {
                     {
                         if btn(
                             ui,
-                            rect(764. + n as f32 * 70., 682., 65., 33.),
+                            rect(764. + dx + n as f32 * 70., 682., 65., 33.),
                             s,
                             d.kind == n as i32 + 1,
                         ) {
@@ -477,7 +489,7 @@ impl App {
             } else {
                 if btn(
                     ui,
-                    rect(872., 466., 98., 30.),
+                    rect(872. + dx, 466., 98., 30.),
                     t("В центр", "Center"),
                     false,
                 ) {
@@ -486,7 +498,7 @@ impl App {
                 }
                 text(
                     ui,
-                    764.,
+                    764. + dx,
                     542.,
                     t("Пиксельный слой", "Pixel layer"),
                     17.,
@@ -494,7 +506,7 @@ impl App {
                 );
                 text(
                     ui,
-                    764.,
+                    764. + dx,
                     575.,
                     t("Откройте «Рисование»,", "Switch to Paint to draw,"),
                     14.,
@@ -502,7 +514,7 @@ impl App {
                 );
                 text(
                     ui,
-                    764.,
+                    764. + dx,
                     598.,
                     t("чтобы рисовать или менять", "erase pixels or change"),
                     14.,
@@ -510,7 +522,7 @@ impl App {
                 );
                 text(
                     ui,
-                    764.,
+                    764. + dx,
                     621.,
                     t("размер холста.", "the canvas size."),
                     14.,
@@ -528,16 +540,19 @@ impl App {
         ui.painter().rect_filled(mini, 7., BG);
         drawtex(ui, tex, mini, (75. / tex.size_vec2().y).min(4.));
         if !self.studio.paint || param {
-            ui.painter_at(board()).image(
+            ui.painter_at(board(ui)).image(
                 tex.id(),
                 Rect::from_center_size(
-                    board().center() + self.studio.pan,
+                    board(ui).center() + self.studio.pan,
                     tex.size_vec2() * self.studio.zoom,
                 ),
                 rect(0., 0., 1., 1.),
                 Color32::WHITE,
             );
             self.selection(ui);
+        }
+        if self.studio.gallery {
+            self.gallery(ui);
         }
     }
     pub(super) fn open_studio(&mut self) {
@@ -561,6 +576,7 @@ impl App {
         let c = &self.c;
         layer.design = Some(Design {
             kind,
+            pattern: 0,
             color: c.Color.clone(),
             length: if kind == 0 { c.Length } else { 16 },
             width: if kind == 0 { c.Width } else { 12 },
@@ -574,8 +590,172 @@ impl App {
         layer.rebuild();
         layer
     }
+    fn template(&self, id: u8) -> Layer {
+        let mut layer = self.geometry(0);
+        let d = layer.design.as_mut().unwrap();
+        let family = (id / 3) as usize;
+        let titles = [
+            ("Классика", "Classic"),
+            ("Клин", "Wedge"),
+            ("Шеврон", "Chevron"),
+            ("Уголки", "Corners"),
+            ("Дуга", "Arc"),
+            ("Торец", "T-bar"),
+            ("Стрела", "Arrow"),
+            ("Скоба", "Bracket"),
+            ("Ромб", "Diamond"),
+            ("Вилка", "Fork"),
+            ("Рельсы", "Rails"),
+            ("Штрихи", "Dashes"),
+        ];
+        let (ru, en) = titles[family];
+        layer.name = format!("{} {}", l(self.c.English, ru, en), id % 3 + 1);
+        d.pattern = id;
+        d.length = if family == 4 { 16 } else { 10 };
+        d.gap = match family {
+            2 | 8 => 6,
+            3 => 3,
+            4 => 8,
+            _ => 5,
+        };
+        d.width = match family {
+            1 | 4 => 4,
+            8 | 10 => 2,
+            _ => 3,
+        };
+        d.top = !matches!(id, 1 | 4);
+        d.round = false;
+        d.dot = 0;
+        d.outline = 0;
+        layer.rebuild();
+        layer.size = layer.canvas.Width.max(layer.canvas.Height);
+        layer
+    }
+    fn gallery(&mut self, ui: &mut Ui) {
+        let en = self.c.English;
+        let t = |a, b| l(en, a, b);
+        if self.studio.samples.is_empty() {
+            #[cfg(test)]
+            let mut seen = std::collections::HashSet::new();
+            for id in 0..36 {
+                let mut layer = self.template(id);
+                layer.design.as_mut().unwrap().color = "#FFFFFF".into();
+                layer.rebuild();
+                let img = decode(&layer.png).unwrap();
+                #[cfg(test)]
+                {
+                    assert!(seen.insert(layer.png.clone()), "duplicate {id}");
+                    assert!(img.pixels().any(|p| p[3] > 0));
+                }
+                self.studio.samples.push(ui.ctx().load_texture(
+                    "gallery",
+                    ColorImage::from_rgba_unmultiplied(
+                        [img.width() as _, img.height() as _],
+                        img.as_raw(),
+                    ),
+                    TextureOptions::LINEAR,
+                ));
+            }
+        }
+        let mut choice = None;
+        let mut close = false;
+        let modal = Modal::new(Id::new("crosshair-gallery")).show(ui.ctx(), |u| {
+            u.set_width(358.);
+            let (r, _) = u.allocate_exact_size(vec2(358., 63.), Sense::hover());
+            text(
+                u,
+                r.left() + 9.,
+                r.top() + 16.,
+                t("Пресеты прицелов", "Crosshair templates"),
+                18.,
+                WHITE,
+            );
+            text(
+                u,
+                r.left() + 9.,
+                r.top() + 43.,
+                t(
+                    "Выберите форму для нового слоя",
+                    "Select a shape to add a new layer",
+                ),
+                13.,
+                MUTED,
+            );
+            close = btn(u, rect(r.right() - 37., r.top() + 6., 32., 32.), "×", false);
+            ScrollArea::vertical()
+                .id_salt("templates")
+                .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible)
+                .max_height(452.)
+                .show(u, |list| {
+                    for row in 0..12 {
+                        let (r, _) = list.allocate_exact_size(vec2(342., 107.), Sense::hover());
+                        for col in 0..3 {
+                            let id = row * 3 + col;
+                            let tile = rect(r.left() + 6. + col as f32 * 114., r.top(), 107., 105.);
+                            let response = list
+                                .interact(tile, list.id().with(("sample", id)), Sense::click())
+                                .on_hover_cursor(CursorIcon::PointingHand);
+                            let hover = response.hovered();
+                            list.painter()
+                                .rect_filled(tile, 7., if hover { ACTIVE } else { TILE });
+                            list.painter().rect_stroke(
+                                tile,
+                                7.,
+                                Stroke::new(
+                                    1.0f32,
+                                    if hover { MINT } else { Color32::from_gray(55) },
+                                ),
+                                StrokeKind::Inside,
+                            );
+                            let tex = &self.studio.samples[id];
+                            let size = tex.size_vec2() * (45. / tex.size_vec2().max_elem());
+                            list.painter().image(
+                                tex.id(),
+                                Rect::from_center_size(tile.center(), size),
+                                rect(0., 0., 1., 1.),
+                                if hover { MINT } else { WHITE },
+                            );
+                            if response.clicked() {
+                                choice = Some(id as u8);
+                            }
+                        }
+                    }
+                });
+            let (footer, _) = u.allocate_exact_size(vec2(358., 42.), Sense::hover());
+            text(
+                u,
+                footer.left() + 10.,
+                footer.center().y,
+                t("36 вариантов", "36 designs"),
+                13.,
+                MUTED,
+            );
+            if btn(
+                u,
+                rect(footer.right() - 158., footer.top() + 5., 150., 32.),
+                t("Случайный", "Random"),
+                false,
+            ) {
+                choice = Some(
+                    (std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .unwrap_or_default()
+                        .subsec_nanos()
+                        % 36) as u8,
+                );
+            }
+        });
+        if let Some(id) = choice {
+            self.add_layer(self.template(id));
+            self.fit();
+        }
+        if close || choice.is_some() || modal.should_close() {
+            self.studio.gallery = false;
+            ui.ctx().request_repaint();
+        }
+    }
     fn design_view(&mut self, ui: &mut Ui) {
-        let view = board();
+        let view = board(ui);
         let en = self.c.English;
         let t = |a, b| l(en, a, b);
         if self.studio.zoom == 0. {
@@ -603,7 +783,8 @@ impl App {
             32.
         };
         let grid = Stroke::new(1.0f32, Color32::from_rgb(28, 32, 39));
-        for n in -23..=23 {
+        let span = (view.width() / spacing / 2.).ceil() as i32 + 1;
+        for n in -span..=span {
             let d = n as f32 * spacing;
             painter.vline(
                 view.center().x + self.studio.pan.x % spacing + d,
@@ -657,7 +838,7 @@ impl App {
         .iter()
         .enumerate()
         {
-            let r = rect(234. + n as f32 * 100., 718., 95., 34.);
+            let r = rect(234. + extra(ui) / 2. + n as f32 * 100., 718., 95., 34.);
             let clicked = btn(ui, r, "", false);
             let p = r.center() - vec2(31., 0.);
             let stroke = Stroke::new(1.5f32, MINT);
@@ -697,10 +878,19 @@ impl App {
                 WHITE,
             );
             if clicked {
-                self.add_layer(self.geometry(n as i32));
+                if n == 0 {
+                    self.studio.gallery = true;
+                } else {
+                    self.add_layer(self.geometry(n as i32));
+                }
             }
         }
-        if btn(ui, rect(636., 718., 102., 34.), t("Вписать", "Fit"), false) {
+        if btn(
+            ui,
+            rect(636. + extra(ui) / 2., 718., 102., 34.),
+            t("Вписать", "Fit"),
+            false,
+        ) {
             self.fit();
             ui.ctx().request_repaint();
         }
@@ -710,7 +900,7 @@ impl App {
         self.studio.pan = Vec2::ZERO;
     }
     fn selection(&self, ui: &Ui) {
-        let view = board();
+        let view = board(ui);
         let p = ui.painter_at(view);
         let layer = &self.c.Layers[self.c.Active];
         let k = self.studio.zoom;

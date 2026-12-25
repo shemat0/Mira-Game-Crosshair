@@ -239,12 +239,13 @@ impl Canvas {
         let en = c.English;
         let t = |a, b| l(en, a, b);
         self.brush = self.brush.max(1);
-        let view = super::layers::board();
+        let view = super::layers::board(ui);
+        let dx = super::layers::extra(ui);
         let paint = ui.painter_at(view);
         let (w, h) = self.image.as_ref().unwrap().dimensions();
         c.Canvas.Width = w as i32;
         c.Canvas.Height = h as i32;
-        let cell = view.width() * c.Canvas.Zoom as f32 / w.max(h) as f32;
+        let cell = view.height() * c.Canvas.Zoom as f32 / w.max(h) as f32;
         let size = vec2(w as f32, h as f32) * cell;
         let resp = ui
             .interact(view, Id::new("paint"), Sense::click_and_drag())
@@ -264,7 +265,7 @@ impl Canvas {
             [Color32::from_rgb(39, 47, 59), BG, WHITE, Color32::GRAY][bg as usize],
         );
         if bg == 0 {
-            for x in 0..26 {
+            for x in 0..(area.width() / 20.).ceil() as i32 {
                 for y in 0..26 {
                     if (x + y) % 2 == 0 {
                         paint.rect_filled(
@@ -285,7 +286,7 @@ impl Canvas {
         if let Some((others, tex)) = &self.guide {
             if btn(
                 ui,
-                rect(764., 681., 206., 25.),
+                rect(764. + dx, 681., 206., 25.),
                 t("Другие слои", "Other layers"),
                 !self.solo,
             ) {
@@ -380,9 +381,9 @@ impl Canvas {
             if btn(
                 ui,
                 match i {
-                    0 | 1 => rect(764. + 106. * i as f32, 461., 100., 33.),
-                    2 => rect(764., 504., 206., 33.),
-                    _ => rect(762. + 71. * (i - 3) as f32, 594., 67., 33.),
+                    0 | 1 => rect(764. + dx + 106. * i as f32, 461., 100., 33.),
+                    2 => rect(764. + dx, 504., 206., 33.),
+                    _ => rect(762. + dx + 71. * (i - 3) as f32, 594., 67., 33.),
                 },
                 s,
                 [!self.erase, self.erase, self.mirror, false, false, false][i],
@@ -421,14 +422,14 @@ impl Canvas {
                 }
             }
         }
-        text(ui, 764., 562., t("Кисть", "Brush"), 14., WHITE);
+        text(ui, 764. + dx, 562., t("Кисть", "Brush"), 14., WHITE);
         ui.place(
-            rect(872., 548., 98., 28.),
+            rect(872. + dx, 548., 98., 28.),
             DragValue::new(&mut self.brush).range(1..=64).suffix(" px"),
         );
         if btn(
             ui,
-            rect(764., 641., 206., 33.),
+            rect(764. + dx, 641., 206., 33.),
             &format!("{}  {w} × {h}  ⚙", t("Холст", "Canvas")),
             true,
         ) {
@@ -439,7 +440,7 @@ impl Canvas {
             if *n <= max
                 && btn(
                     ui,
-                    rect(292. + 49. * i as f32, 718., 44., 33.),
+                    rect(292. + dx / 2. + 49. * i as f32, 718., 44., 33.),
                     &format!("{n}×"),
                     c.Canvas.Zoom == *n,
                 )
@@ -449,7 +450,7 @@ impl Canvas {
             }
         }
         ui.place(
-            rect(607., 718., 75., 32.),
+            rect(607. + dx / 2., 718., 75., 32.),
             DragValue::new(&mut c.Canvas.Zoom)
                 .range(1..=max)
                 .suffix("×"),

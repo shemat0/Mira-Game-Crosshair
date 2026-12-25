@@ -368,7 +368,9 @@ impl Layer {
             return;
         };
         d.normalize();
-        let mut img = if d.kind == 0 {
+        let mut img = if d.kind == 0 && d.pattern != 0 {
+            radial(d)
+        } else if d.kind == 0 {
             let style = Config {
                 Mode: 1,
                 Lines: true,
@@ -458,4 +460,156 @@ impl Layer {
         self.size = ((self.size as f32 * side as f32 / base as f32).round() as i32).clamp(1, 1024);
         self.png = encode(&img);
     }
+}
+
+// Each family is drawn in local coordinates along the positive X axis.
+fn radial(d: &Design) -> image::RgbaImage {
+    let family = d.pattern / 3;
+    let variant = d.pattern % 3;
+    let (count, phase) = match (family, variant) {
+        (0, 1) | (1, 1) => (4, 0.),
+        (3, _) => (4, std::f32::consts::FRAC_PI_4),
+        (4, 0) => (3, -FRAC_PI_2),
+        (4, 1) => (2, 0.),
+        (4, 2) => (6, 0.),
+        (_, 0) => (4, 0.),
+        (_, 1) => (2, 0.),
+        _ => (3, -FRAC_PI_2),
+    };
+    let len = d.length as f32;
+    let gap = d.gap as f32;
+    let thickness = d.width as f32;
+    let end = gap + len;
+    let mid = gap + len * 0.5;
+    let mut path = PathBuilder::new();
+    let mut solid = false;
+    let mut trace = |pts: &[(f32, f32)]| {
+        path.move_to(pts[0].0, pts[0].1);
+        for &(x, y) in &pts[1..] {
+            path.line_to(x, y);
+        }
+    };
+    match family {
+        0 => trace(&[(gap, 0.), (end, 0.)]),
+        1 => {
+            let h = thickness * 0.8;
+            trace(&[(gap, 0.), (end, h), (end, -h)]);
+            path.close();
+            solid = true;
+        }
+        2 => trace(&[(end, -len * 0.8), (gap, 0.), (end, len * 0.8)]),
+        3 => {
+            let (a, b) = match variant {
+                0 => (gap, -len),
+                1 => (end, len),
+                _ => (end, -len),
+            };
+            let tip = if variant == 1 { gap } else { end };
+            trace(&[(a, b), (tip, 0.), (a, -b)]);
+            if variant == 2 {
+                trace(&[(mid, 0.), (end, 0.)]);
+            }
+        }
+        4 => {
+            let span = std::f32::consts::PI / count as f32 * len / (len + 3.);
+            let points: Vec<_> = (0..=48)
+                .map(|i| {
+                    let a = span * (i as f32 / 24. - 1.);
+                    (mid * a.cos(), mid * a.sin())
+                })
+                .collect();
+            trace(&points);
+        }
+        5 => {
+            trace(&[(gap, 0.), (end, 0.)]);
+            trace(&[(end, -len * 0.52), (end, len * 0.52)]);
+        }
+        6 => {
+            trace(&[(gap, 0.), (end, 0.)]);
+            trace(&[(mid, -len * 0.48), (end, 0.), (mid, len * 0.48)]);
+        }
+        7 => {
+            trace(&[
+                (mid, -len * 0.55),
+                (end, -len * 0.55),
+                (end, len * 0.55),
+                (mid, len * 0.55),
+            ]);
+        }
+        8 => {
+            trace(&[(gap, 0.), (mid, len * 0.34), (end, 0.), (mid, -len * 0.34)]);
+            path.close();
+        }
+        9 => {
+            trace(&[(gap, 0.), (mid, 0.)]);
+            trace(&[(end, -len * 0.45), (mid, 0.), (end, len * 0.45)]);
+        }
+        10 => {
+            for y in [-thickness, thickness] {
+                trace(&[(gap, y), (end, y)]);
+            }
+        }
+        _ => {
+            trace(&[(gap, 0.), (gap + len * 0.35, 0.)]);
+            trace(&[(gap + len * 0.78, 0.), (end, 0.)]);
+        }
+    }
+    let path = path.finish().unwrap();
+    let half = (end.hypot(len.max(2. * thickness)) + thickness * 0.5 + d.outline as f32 + 2.)
+        .max(d.dot as f32 * 0.5 + d.outline as f32 + 1.)
+        .ceil()
+        .min(470.);
+    let side = half as u32 * 2;
+    let mut out = Pixmap::new(side, side).unwrap();
+    for edge in [true, false] {
+        if edge && d.outline == 0 {
+            continue;
+        }
+        let ink = paint(if edge { "#000000" } else { &d.color }, 100);
+        let pad = if edge { d.outline as f32 } else { 0. };
+        let stroke = Stroke {
+            width: if solid {
+                pad * 2.
+            } else {
+                thickness + pad * 2.
+            },
+            line_cap: if d.round {
+                LineCap::Round
+            } else {
+                LineCap::Butt
+            },
+            line_join: if d.round {
+                LineJoin::Round
+            } else {
+                LineJoin::Bevel
+            },
+            ..Default::default()
+        };
+        for i in 0..count {
+            let angle = phase + std::f32::consts::TAU * i as f32 / count as f32;
+            if !d.top && angle.sin() < -0.65 {
+                continue;
+            }
+            let tr = Transform::from_rotate(angle.to_degrees()).post_translate(half, half);
+            if solid {
+                out.fill_path(&path, &ink, FillRule::Winding, tr, None);
+            }
+            if !solid || edge {
+                out.stroke_path(&path, &ink, &stroke, tr, None);
+            }
+        }
+        if d.dot > 0 {
+            let dot = PathBuilder::from_circle(half, half, d.dot as f32 * 0.5 + pad).unwrap();
+            out.fill_path(&dot, &ink, FillRule::Winding, Transform::identity(), None);
+        }
+    }
+    let img = rgba(&out);
+    let radius = img
+        .enumerate_pixels()
+        .filter(|(_, _, p)| p[3] != 0)
+        .map(|(x, y, _)| x.max(y).max(side - 1 - x).max(side - 1 - y) + 1 - side / 2)
+        .max()
+        .unwrap_or(1);
+    let offset = side / 2 - radius;
+    image::imageops::crop_imm(&img, offset, offset, 2 * radius, 2 * radius).to_image()
 }

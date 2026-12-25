@@ -250,6 +250,10 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
             ValidateRect(h, null());
             0
         }
+        WM_SIZE => {
+            PostMessageW(h, WM_APP + 2, 0, 0);
+            DefWindowProcW(h, msg, w, l)
+        }
         WM_DISPLAYCHANGE | WM_EXITSIZEMOVE => {
             PostMessageW(h, WM_APP, 0, 0);
             0
@@ -347,7 +351,7 @@ pub fn start(auto: bool, hidden: bool) {
             0,
             class.as_ptr(),
             wide("Crosshair Mira • Beta").as_ptr(),
-            WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
+            WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX,
             0,
             0,
             400,
@@ -401,7 +405,16 @@ pub fn start(auto: bool, hidden: bool) {
         let mut pixels = vec![];
         let mut redraw = true;
         let mut mouse = pos2(0., 0.);
-        ShowWindow(h, if auto { SW_SHOWMINNOACTIVE } else { SW_SHOW });
+        ShowWindow(
+            h,
+            if auto {
+                SW_SHOWMINNOACTIVE
+            } else if app.choice {
+                SW_SHOW
+            } else {
+                SW_MAXIMIZE
+            },
+        );
         if auto && IsIconic(h) == 0 {
             ShowWindow(h, SW_SHOWMINNOACTIVE);
         }
@@ -413,6 +426,14 @@ pub fn start(auto: bool, hidden: bool) {
                 let mut r: RECT = zeroed();
                 GetClientRect(h, &mut r);
                 let (width, height) = (r.right.max(1), r.bottom.max(1));
+                let (base_w, base_h) = if app.choice {
+                    (450., 240.)
+                } else {
+                    (1020., 804.)
+                };
+                scale = (width as f32 / base_w)
+                    .min(height as f32 / base_h)
+                    .max(0.01);
                 if size != (width, height) {
                     size = (width, height);
                     pixels.resize((width * height) as usize, [0u8; 4]);
@@ -441,7 +462,10 @@ pub fn start(auto: bool, hidden: bool) {
                 let choice = app.choice;
                 let out = ctx.run_ui(input, |ui| app.show(ui));
                 if choice && !app.choice {
-                    scale = resize(h, false);
+                    if IsZoomed(h) == 0 {
+                        resize(h, false);
+                        ShowWindow(h, SW_MAXIMIZE);
+                    }
                     PostMessageW(h, WM_APP, 0, 0);
                 }
                 let primitives = ctx.tessellate(out.shapes, out.pixels_per_point);

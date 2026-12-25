@@ -246,7 +246,7 @@ impl App {
     pub fn free_ui(&mut self) {
         self.icons.clear();
         self.thumbs.clear();
-        self.studio.thumbs.clear();
+        self.studio = Default::default();
         self.preview = None;
         if self.c.Mode == 4 && !self.c.Layers.is_empty() {
             self.edit_pixels(None);
@@ -367,7 +367,25 @@ impl App {
     pub fn show(&mut self, ui: &mut Ui) {
         let en = self.c.English;
         let tr = |a, b| l(en, a, b);
-        ui.painter().rect_filled(ui.max_rect(), 0., BG);
+        let viewport = ui.ctx().content_rect();
+        let wide = self.tab == 0 && self.c.Mode >= 2 && !self.choice;
+        let base = if self.choice {
+            vec2(450., 240.)
+        } else {
+            vec2(1020., 804.)
+        };
+        let mut margin = (viewport.size() - base).max(Vec2::ZERO) * 0.5;
+        if wide {
+            margin.x = 0.;
+        }
+        ui.ctx().set_transform_layer(
+            ui.layer_id(),
+            egui::emath::TSTransform::from_translation(margin),
+        );
+        ui.set_clip_rect(viewport.translate(-margin));
+        ui.painter()
+            .rect_filled(viewport.translate(-margin), 0., BG);
+        let extra = if wide { layers::extra(ui) } else { 0. };
         if self.choice {
             logo(ui, pos2(162., 39.));
             text(ui, 189., 39., "Crosshair Mira", 16., MINT);
@@ -387,7 +405,7 @@ impl App {
         logo(ui, pos2(48., 46.));
         text(ui, 76., 45., "Crosshair Mira", 25., WHITE);
         text(ui, 248., 47., "BETA", 12., MINT);
-        let gear = rect(488., 25., 44., 40.);
+        let gear = rect(488. + extra / 2., 25., 44., 40.);
         if btn(ui, gear, "", self.tab == 4) {
             self.go(if self.tab == 4 { 0 } else { 4 })
         }
@@ -403,7 +421,7 @@ impl App {
         }
         if btn(
             ui,
-            rect(808., 26., 182., 38.),
+            rect(808. + extra, 26., 182., 38.),
             if self.c.Visible {
                 tr("●   Прицел включён", "●   Crosshair on")
             } else {
@@ -464,7 +482,7 @@ impl App {
             && self.tab != 4
             && btn(
                 ui,
-                rect(820., 82., 170., 38.),
+                rect(820. + extra, 82., 170., 38.),
                 tr("+   Сохранить пресет", "+   Save preset"),
                 true,
             )
@@ -1018,16 +1036,19 @@ mod tests {
         style(&ctx);
         let mut renderer = EguiSoftwareRender::new(ColorFieldOrder::Rgba);
         let mut data = vec![[0u8; 4]; 1020 * 804];
+        let view_width = std::cell::Cell::new(1020usize);
         let mut frame = |app: &mut App, events: Vec<Event>, name: &str| {
+            let width = view_width.get();
+            data.resize(width * 804, [0; 4]);
             let raw = RawInput {
                 events,
-                screen_rect: Some(rect(0., 0., 1020., 804.)),
+                screen_rect: Some(rect(0., 0., width as f32, 804.)),
                 ..Default::default()
             };
             let out = ctx.run_ui(raw, |ui| app.show(ui));
             let prim = ctx.tessellate(out.shapes, 1.);
             renderer.render(
-                &mut BufferMutRef::new(&mut data, 1020, 804),
+                &mut BufferMutRef::new(&mut data, width, 804),
                 &prim,
                 &out.textures_delta,
                 1.,
@@ -1036,7 +1057,7 @@ mod tests {
                 image::save_buffer(
                     format!("target/{name}.png"),
                     data.as_flattened(),
-                    1020,
+                    width as u32,
                     804,
                     image::ColorType::Rgba8,
                 )
@@ -1063,7 +1084,7 @@ mod tests {
             }};
         }
         frame(&mut app, vec![], "choose");
-        click!(300., 180.);
+        click!(585., 462.);
         assert!(!app.choice && !app.c.English);
         frame(&mut app, vec![], "simple");
         click!(658., 175.);
@@ -1143,7 +1164,19 @@ mod tests {
         click!(881., 175.);
         assert_eq!(app.c.Layers.len(), 3);
         assert_eq!(app.c.Active, 2);
-        click!(505., 40.);
+        view_width.set(1480);
+        frame(&mut app, vec![], "wide");
+        click!(509., 733.);
+        frame(&mut app, vec![], "gallery");
+        assert_eq!(app.c.Layers.len(), 3);
+        click!(628., 457.);
+        assert_eq!(app.c.Layers.len(), 4);
+        assert_eq!(app.c.Layers[3].design.as_ref().unwrap().pattern, 6);
+        frame(&mut app, vec![], "added");
+        click!(740., 40.);
+        frame(&mut app, vec![], "wide-settings");
+        view_width.set(1020);
+        frame(&mut app, vec![], "");
         assert_eq!(app.tab, 4);
         click!(782., 452.);
         assert!(app.c.English);

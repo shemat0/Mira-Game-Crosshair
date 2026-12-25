@@ -30,6 +30,8 @@ impl Default for CanvasPrefs {
 pub const MAX_LAYERS: usize = 16;
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Design {
+    #[serde(default)]
+    pub pattern: u8,
     pub kind: i32,
     pub color: String,
     pub length: i32,
@@ -43,6 +45,7 @@ pub struct Design {
 }
 impl Design {
     pub fn normalize(&mut self) {
+        self.pattern = self.pattern.min(35);
         self.kind = self.kind.clamp(0, 3);
         self.length = self.length.clamp(1, 128);
         self.width = self.width.clamp(1, 128);
