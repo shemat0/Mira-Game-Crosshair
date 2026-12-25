@@ -603,8 +603,8 @@ impl App {
                 accept = u.button(t("Применить", "Apply")).clicked();
             });
             u.label(t(
-                "Перетащите мятный круг. Esc отменяет перенос.",
-                "Drag the mint circle. Esc cancels the move.",
+                "Окно скроется. Перетащите мятный круг. Esc — отмена.",
+                "The window will hide. Drag the mint circle. Esc cancels.",
             ));
         });
         if accept {

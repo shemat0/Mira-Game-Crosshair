@@ -1,4 +1,4 @@
-# Crosshair Mira 0.3.0-beta.6
+# Crosshair Mira 0.3.0-beta.7
 
 **English** · [Русский](README.ru.md)
 
@@ -8,7 +8,7 @@ Crosshair Mira is a customizable, click-through crosshair overlay for Windows x6
 
 ## Start
 
-- **[Windows installer](https://github.com/shemat0/Mira-Game-Crosshair/raw/refs/heads/main/CrosshairMira-Setup.msi)** installs the editor for your account. Choose Start menu and desktop shortcuts in the wizard. Removing the editor through Installed apps preserves presets.
+- **[Windows installer](https://github.com/shemat0/Mira-Game-Crosshair/raw/refs/heads/main/CrosshairMira-Setup.msi)** installs the editor for your account. Close Mira before updating. Type a writable installation folder or click **Browse...** to choose one. Check the desktop and Start menu options independently. Both are off by default. Removing the editor through Installed apps preserves presets.
 - **[Portable EXE](https://github.com/shemat0/Mira-Game-Crosshair/raw/refs/heads/main/Crosshair%20Mira.exe)** runs directly. Both versions use the same settings and presets in your Windows profile. The builds are unsigned.
 
 ## Xbox Game Bar · experimental
@@ -44,7 +44,7 @@ Click a number to enter an exact value. Press Enter to apply or Esc to cancel. H
 
 ## Position and presets
 
-Select a display and click **Position**. Drag the marker on the display map, type offsets in pixels or choose **Drag on screen**. Drag the mint circle, release it and click **Apply**. Esc cancels the drag. Positive X moves right and positive Y moves down from the center.
+Select a display and click **Position**. Drag the marker on the display map, type offsets in pixels or choose **Drag on screen**. The editor hides completely. Drag the mint circle and release the mouse to bring the editor back. Click **Apply** to save. Esc cancels the drag. Positive X moves right and positive Y moves down from the center.
 
 Click **Save preset**, enter a name and click **Save**. Applying a preset keeps your display, position, visibility and shortcut.
 
@@ -76,5 +76,5 @@ To regenerate the bundled widget, run `.\gamebar\build.ps1` with MSVC x64 and Wi
 
 ### SHA-256
 
-- Crosshair Mira.exe  `3c4094a3323a6c5cdb1daceece18b81dc7bcc7a3bb22c1e499b1c364f617ac67`
-- CrosshairMira-Setup.msi  `bfcd0c1566e2db45e06ecea92ad162c4fa1d710072f6e2eb0abca3ce5db2f82b`
+- Crosshair Mira.exe  `d8f5a0eee69ec82b90b290f4089ec717a6c90d0049bf9a43e8fc2c7b72160827`
+- CrosshairMira-Setup.msi  `3f1d3eba87d5cc0653a45fbc52cb94a036fa66b4dc8c2700b7ad46d1d46be923`

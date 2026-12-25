@@ -241,6 +241,10 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
             PostQuitMessage(0);
             0
         }
+        WM_KILLFOCUS | WM_CAPTURECHANGED => {
+            PostMessageW(h, WM_APP + 1, 0, 0);
+            DefWindowProcW(h, msg, w, l)
+        }
         WM_ERASEBKGND => 1,
         WM_PAINT => {
             ValidateRect(h, null());
@@ -405,7 +409,7 @@ pub fn start(auto: bool, hidden: bool) {
             if app.quit {
                 break;
             }
-            if redraw && IsIconic(h) == 0 {
+            if redraw && !app.moving && IsIconic(h) == 0 {
                 let mut r: RECT = zeroed();
                 GetClientRect(h, &mut r);
                 let (width, height) = (r.right.max(1), r.bottom.max(1));
@@ -487,25 +491,19 @@ pub fn start(auto: bool, hidden: bool) {
             if moving != app.moving {
                 moving = app.moving;
                 origin = None;
-                if moving {
-                    SetWindowLongW(
-                        h,
-                        GWL_EXSTYLE,
-                        GetWindowLongW(h, GWL_EXSTYLE) | WS_EX_LAYERED as i32,
-                    );
-                    SetLayeredWindowAttributes(h, 0, 77, LWA_ALPHA);
-                } else {
-                    SetWindowLongW(
-                        h,
-                        GWL_EXSTYLE,
-                        GetWindowLongW(h, GWL_EXSTYLE) & !(WS_EX_LAYERED as i32),
-                    );
+                if !moving {
+                    ShowWindow(h, SW_SHOW);
+                    SetForegroundWindow(h);
                     InvalidateRect(h, null(), 0);
                 }
                 SetWindowLongW(
                     ov,
                     GWL_EXSTYLE,
-                    if moving { os & !WS_EX_TRANSPARENT } else { os } as i32,
+                    if moving {
+                        os & !(WS_EX_TRANSPARENT | WS_EX_NOACTIVATE)
+                    } else {
+                        os
+                    } as i32,
                 );
                 last = None;
             }
@@ -543,6 +541,17 @@ pub fn start(auto: bool, hidden: bool) {
                     }
                     if let Some(pix) = pix.filter(|_| !available || !pinned) {
                         overlay(ov, &app.c, m, &pix, moving);
+                        if moving && IsWindowVisible(h) != 0 {
+                            // Keep Escape and mouse capture on the independent drag handle.
+                            SetActiveWindow(ov);
+                            if GetActiveWindow() == ov {
+                                ShowWindow(h, SW_HIDE);
+                            } else {
+                                app.finish_move(false);
+                                redraw = true;
+                                continue;
+                            }
+                        }
                     } else {
                         ShowWindow(ov, SW_HIDE);
                     }
@@ -595,7 +604,8 @@ pub fn start(auto: bool, hidden: bool) {
                 continue;
             }
             if moving {
-                if id == WM_RBUTTONDOWN
+                if id == WM_APP + 1 && msg.hwnd == ov
+                    || id == WM_RBUTTONDOWN
                     || id == WM_KEYDOWN && v == 27
                     || id == WM_LBUTTONDOWN && msg.hwnd != ov
                 {
