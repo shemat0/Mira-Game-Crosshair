@@ -65,9 +65,34 @@ pub fn pick(hwnd: HWND) -> Option<std::path::PathBuf> {
     choose_file(hwnd, "PNG, JPG, GIF, BMP\0*.png;*.jpg;*.jpeg;*.gif;*.bmp\0")
 }
 pub fn pick_preset(hwnd: HWND) -> Option<std::path::PathBuf> {
-    choose_file(hwnd, "Crosshair X (ZIP, JSON)\0*.zip;*.json\0")
+    choose_file(hwnd, "Mira / Crosshair X\0*.mira;*.zip;*.json\0")
+}
+pub fn export_path(hwnd: HWND, name: &str) -> Option<std::path::PathBuf> {
+    #[cfg(test)]
+    assert!(!hwnd.is_null(), "Unexpected native dialog in UI test");
+    unsafe {
+        let mut path = [0u16; 32768];
+        let suggested = wide(&format!("{name}.mira"));
+        path[..suggested.len()].copy_from_slice(&suggested);
+        let filter = wide("Crosshair Mira\0*.mira\0");
+        let ext = wide("mira");
+        let mut of: OPENFILENAMEW = zeroed();
+        of.lStructSize = size_of::<OPENFILENAMEW>() as u32;
+        of.hwndOwner = hwnd;
+        of.lpstrFile = path.as_mut_ptr();
+        of.nMaxFile = path.len() as _;
+        of.lpstrFilter = filter.as_ptr();
+        of.lpstrDefExt = ext.as_ptr();
+        of.Flags = OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR | OFN_EXPLORER;
+        if GetSaveFileNameW(&mut of) == 0 {
+            return None;
+        }
+        Some(String::from_utf16_lossy(&path[..path.iter().position(|&n| n == 0)?]).into())
+    }
 }
 fn choose_file(hwnd: HWND, filters: &str) -> Option<std::path::PathBuf> {
+    #[cfg(test)]
+    assert!(!hwnd.is_null(), "Unexpected native dialog in UI test");
     unsafe {
         let mut path = [0u16; 32768];
         let filter = wide(filters);
@@ -317,6 +342,9 @@ fn key(v: usize) -> Option<Key> {
         40 => Key::ArrowDown,
         46 => Key::Delete,
         65 => Key::A,
+        78 => Key::N,
+        79 => Key::O,
+        83 => Key::S,
         89 => Key::Y,
         90 => Key::Z,
         _ => return None,

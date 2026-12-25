@@ -134,6 +134,45 @@ fn parse(s: &str) -> io::Result<Config> {
 fn category(c: &Config) -> usize {
     usize::from(matches!(c.Mode, 2 | 4))
 }
+fn serialized(style: &Config) -> io::Result<String> {
+    let mut style = style.clone();
+    check(&mut style)?;
+    let xml = quick_xml::se::to_string(&MiraPreset { version: 1, style }).map_err(|_| invalid())?;
+    if xml.len() as u64 > MAX {
+        return Err(invalid());
+    }
+
+    Ok(xml)
+}
+pub fn import(path: &Path) -> Option<(String, Config)> {
+    if !path
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("mira"))
+    {
+        return crate::import::load(path);
+    }
+    let style = parse(&read(path, MAX).ok()?).ok()?;
+    let name = path
+        .file_stem()?
+        .to_str()
+        .filter(|n| valid(n))
+        .unwrap_or("Mira");
+    Some((name.into(), style))
+}
+pub fn export(path: &Path, style: &Config) -> io::Result<()> {
+    if !path
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("mira"))
+    {
+        return Err(invalid());
+    }
+    let mut portable = Config::default();
+    portable.apply(style.clone());
+    let xml = serialized(&portable)?;
+    let mut out = File::create_new(path)?;
+    out.write_all(xml.as_bytes())?;
+    out.sync_all()
+}
 pub struct Store {
     root: PathBuf,
     _locks: [File; 3],
@@ -184,13 +223,7 @@ impl Store {
         if (!replace && exists(&path)?) || (src.as_ref() != Some(&other) && exists(&other)?) {
             return Err(ErrorKind::AlreadyExists.into());
         }
-        let mut style = style.clone();
-        check(&mut style)?;
-        let xml =
-            quick_xml::se::to_string(&MiraPreset { version: 1, style }).map_err(|_| invalid())?;
-        if xml.len() as u64 > MAX {
-            return Err(invalid());
-        }
+        let xml = serialized(style)?;
         // Write a fresh file first. A hard-linked target is replaced, never truncated.
         let temp = path.with_extension(format!("{}.tmp", std::process::id()));
         let mut f = File::create_new(&temp)?;

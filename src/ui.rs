@@ -9,6 +9,7 @@ use image::RgbaImage;
 use std::path::PathBuf;
 use windows_sys::Win32::Foundation::HWND;
 mod editor;
+mod files;
 mod history;
 mod layers;
 mod paint;
@@ -158,6 +159,7 @@ pub struct App {
     position: Option<(i32, i32)>,
     move_start: (i32, i32),
     name: String,
+    document: files::Document,
     notice: String,
     lib: Option<Library>,
     confirm: Option<(usize, bool)>,
@@ -218,6 +220,7 @@ impl App {
             position: None,
             move_start: (0, 0),
             name: String::new(),
+            document: Default::default(),
             notice: String::new(),
             lib: None,
             confirm: None,
@@ -355,6 +358,8 @@ impl App {
         } else {
             current.map_or(0, |i| (i + 1) % n)
         };
+        self.history.open_document();
+        self.document.active = Some(entries[idx].clone());
         self.c.apply(entries[idx].Style.clone());
         self.page = 0;
         self.canvas = Canvas::default();
@@ -378,16 +383,12 @@ impl App {
         let en = self.c.English;
         let tr = |a, b| l(en, a, b);
         let viewport = ui.ctx().content_rect();
-        let wide = self.tab == 0 && self.c.Mode >= 2 && !self.choice;
-        let base = if self.choice {
-            vec2(450., 240.)
+        let margin = if self.choice {
+            (viewport.size() - vec2(450., 240.)).max(Vec2::ZERO) * 0.5
         } else {
-            vec2(1020., 804.)
+            Vec2::ZERO
         };
-        let mut margin = (viewport.size() - base).max(Vec2::ZERO) * 0.5;
-        if wide {
-            margin = Vec2::ZERO;
-        }
+        let dy = layers::vertical(ui);
         ui.ctx().set_transform_layer(
             ui.layer_id(),
             egui::emath::TSTransform::from_translation(margin),
@@ -395,7 +396,8 @@ impl App {
         ui.set_clip_rect(viewport.translate(-margin));
         ui.painter()
             .rect_filled(viewport.translate(-margin), 0., BG);
-        let extra = if wide { layers::extra(ui) } else { 0. };
+        let extra = layers::extra(ui);
+        let old_page = (self.tab, self.c.Mode);
         if self.choice {
             logo(ui, pos2(162., 39.));
             text(ui, 189., 39., "Crosshair Mira", 16., MINT);
@@ -454,8 +456,15 @@ impl App {
             let x = [30., 212., 332., 558.][n];
             let w = [218., 156., 262., 234.][n];
             let y = if active { 82. } else { 88. };
-            let r = rect(x, y, w, 122. - y);
-            let b = hit(ui, r);
+            let b = hit(
+                ui,
+                rect(
+                    x + if n == 0 { 0. } else { 18. },
+                    82.,
+                    w - if n == 0 || n == 3 { 18. } else { 36. },
+                    40.,
+                ),
+            );
             let points = vec![
                 pos2(x, 122.),
                 pos2(x + 7., y + 7.),
@@ -479,28 +488,21 @@ impl App {
             ));
             center(
                 ui,
-                r.translate(vec2((n as i32 - self.tab).signum() as f32 * 14., 0.)),
+                rect(x + [-8., 0., 0., 9.][n], 84., w, 38.),
                 labels[n],
                 14.,
                 if active { MINT } else { MUTED },
             );
             if b.clicked() {
+                ui.ctx().request_repaint();
                 self.go(n as i32)
             }
         }
-        if self.tab != 1
-            && self.tab != 4
-            && btn(
-                ui,
-                rect(820. + extra, 82., 170., 38.),
-                tr("+   Сохранить пресет", "+   Save preset"),
-                true,
-            )
-        {
-            self.go(1)
+        if self.tab == 0 {
+            self.file_bar(ui);
         }
         if self.tab != 0 {
-            card(ui, rect(30., 136., 960., 568.))
+            card(ui, rect(30., 136., 960. + extra, 568. + dy))
         }
         match self.tab {
             0 => self.editor(ui),
@@ -509,14 +511,14 @@ impl App {
             _ => {
                 center(
                     ui,
-                    rect(30., 375., 960., 40.),
+                    rect(30., 375. + dy / 2., 960. + extra, 40.),
                     labels[self.tab as usize],
                     24.,
                     WHITE,
                 );
                 center(
                     ui,
-                    rect(30., 424., 960., 30.),
+                    rect(30., 424. + dy / 2., 960. + extra, 30.),
                     tr("Раздел в разработке", "Coming soon"),
                     16.,
                     MINT,
@@ -537,7 +539,7 @@ impl App {
                     win::key_name(self.c.Vk)
                 )
             };
-            if btn(ui, rect(30., 720., 188., 34.), &hot, self.capture) {
+            if btn(ui, rect(30., 720. + dy, 188., 34.), &hot, self.capture) {
                 self.capture = !self.capture;
                 self.notice.clear()
             }
@@ -557,11 +559,11 @@ impl App {
                     "Toggle crosshair   ·   Click the shortcut to change it",
                 )
             };
-            text(ui, 232., 737., hint, 13., MUTED);
+            text(ui, 232., 737. + dy, hint, 13., MUTED);
             if self.tab == 0
                 && btn(
                     ui,
-                    rect(808., 720., 182., 34.),
+                    rect(808. + extra, 720. + dy, 182., 34.),
                     tr("Сбросить настройки", "Reset settings"),
                     false,
                 )
@@ -572,30 +574,25 @@ impl App {
         }
         if self.tab == 0 {
             self.edits(ui);
+            self.file_dialog(ui);
         }
         if !self.notice.is_empty() {
-            text(
-                ui,
-                32.,
-                if wide {
-                    777. + layers::vertical(ui)
-                } else {
-                    777.
-                },
-                &self.notice,
-                14.,
-                MINT,
-            );
+            text(ui, 32., 777. + dy, &self.notice, 14., MINT);
+        }
+        if old_page != (self.tab, self.c.Mode) {
+            ui.ctx().request_discard("refresh active page");
         }
         if self.position.is_some() {
             self.position_window(ui);
         }
     }
     fn settings(&mut self, ui: &mut Ui) {
-        text(ui, 74., 647., "Xbox Game Bar", 17., WHITE);
+        let dx = layers::extra(ui);
+        let dy = layers::vertical(ui);
+        text(ui, 74., 647. + dy, "Xbox Game Bar", 17., WHITE);
         if btn(
             ui,
-            rect(752., 634., 193., 36.),
+            rect(752. + dx, 634. + dy, 193., 36.),
             l(self.c.English, "Подключить виджет", "Connect widget"),
             false,
         ) {
@@ -608,7 +605,7 @@ impl App {
         text(
             ui,
             74.,
-            673.,
+            673. + dy,
             l(
                 self.c.English,
                 "Win + G  ·  Виджеты → Crosshair Mira  ·  Закрепите для показа в игре",
@@ -629,29 +626,34 @@ impl App {
         );
         text(
             ui,
-            512.,
+            512. + dx,
             189.,
             tr("Масштаб интерфейса", "Interface scale"),
             15.,
             MUTED,
         );
-        if btn(ui, rect(679., 172., 36., 33.), "−", false) {
+        if btn(ui, rect(679. + dx, 172., 36., 33.), "−", false) {
             self.zoom_by(-5);
         }
         let mut zoom = self.c.UiZoom;
         if ui
             .place(
-                rect(721., 172., 78., 33.),
+                rect(721. + dx, 172., 78., 33.),
                 DragValue::new(&mut zoom).range(50..=100).suffix("%"),
             )
             .changed()
         {
             self.c.UiZoom = zoom;
         }
-        if btn(ui, rect(805., 172., 36., 33.), "+", false) {
+        if btn(ui, rect(805. + dx, 172., 36., 33.), "+", false) {
             self.zoom_by(5);
         }
-        if btn(ui, rect(848., 172., 97., 33.), tr("Сброс", "Reset"), false) {
+        if btn(
+            ui,
+            rect(848. + dx, 172., 97., 33.),
+            tr("Сброс", "Reset"),
+            false,
+        ) {
             self.zoom_by(0);
         }
         let rows = [
@@ -695,8 +697,8 @@ impl App {
             ),
         ];
         for (i, (a, b)) in rows.iter().enumerate() {
-            let y = 225. + i as f32 * 98.;
-            line(ui, 72., y, 876.);
+            let y = 225. + i as f32 * (98. + dy / 4.);
+            line(ui, 72., y, 876. + dx);
             let enabled = i != 1 || self.startup != 0;
             text(
                 ui,
@@ -709,11 +711,11 @@ impl App {
             text(ui, 74., y + 60., b, 14., MUTED);
             if i < 2 {
                 let on = self.startup > i as i32;
-                let r = rect(884., y + 33., 56., 29.);
+                let r = rect(884. + dx, y + 33., 56., 29.);
                 ui.painter()
                     .rect_filled(r, 15., if on { MINT } else { TILE });
                 ui.painter().circle_filled(
-                    pos2(if on { 925. } else { 899. }, y + 47.5),
+                    pos2(if on { 925. + dx } else { 899. + dx }, y + 47.5),
                     10.,
                     if on { BG } else { MUTED },
                 );
@@ -734,7 +736,7 @@ impl App {
                 for (j, label) in ["English", "Русский"].iter().enumerate() {
                     if btn(
                         ui,
-                        rect(730. + j as f32 * 108., y + 30., 103., 36.),
+                        rect(730. + dx + j as f32 * 108., y + 30., 103., 36.),
                         label,
                         en == (j == 0),
                     ) {
@@ -748,7 +750,7 @@ impl App {
                 {
                     if btn(
                         ui,
-                        rect(670. + j as f32 * 140., y + 30., 132., 36.),
+                        rect(670. + dx + j as f32 * 140., y + 30., 132., 36.),
                         label,
                         false,
                     ) {
@@ -769,6 +771,8 @@ impl App {
         }
     }
     fn library(&mut self, ui: &mut Ui) {
+        let dx = layers::extra(ui);
+        let dy = layers::vertical(ui);
         let en = self.c.English;
         let tr = |a, b| l(en, a, b);
         let failure = tr(
@@ -804,60 +808,21 @@ impl App {
         }
         if btn(
             ui,
-            rect(752., 156., 200., 35.),
-            tr("Импорт ZIP / JSON", "Import ZIP / JSON"),
+            rect(752. + dx, 156., 200., 35.),
+            tr("Импорт MIRA / ZIP / JSON", "Import MIRA / ZIP / JSON"),
             false,
         ) {
-            if let Some(path) = win::pick_preset(self.hwnd) {
-                if let Some((base, style)) = crate::import::load(&path) {
-                    let result = Store::open(&self.dir).and_then(|store| {
-                        for i in 1..=999 {
-                            let name = if i == 1 {
-                                base.clone()
-                            } else {
-                                format!("{} {}", base.chars().take(32).collect::<String>(), i)
-                            };
-                            match store.put(&name, &style, None) {
-                                Ok(()) => return Ok(name),
-                                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
-                                Err(e) => return Err(e),
-                            }
-                        }
-                        Err(std::io::ErrorKind::AlreadyExists.into())
-                    });
-                    if let Ok(name) = result {
-                        self.c.apply(style);
-                        self.page = 0;
-                        self.canvas = Canvas::default();
-                        self.studio = Default::default();
-                        self.photo = None;
-                        self.go(0);
-                        self.notice = format!(
-                            "{} {}",
-                            tr("Применён статичный прицел", "Applied static crosshair"),
-                            name
-                        );
-                        return;
-                    } else {
-                        self.notice = failure.into();
-                    }
-                } else {
-                    self.notice = tr(
-                        "Проверьте ZIP или JSON. Поддерживается до 16 слоёв и 256 КиБ.",
-                        "Check ZIP or JSON. Up to 16 layers and 256 KiB.",
-                    )
-                    .into();
-                }
-            }
+            self.import_file();
+            return;
         }
         let items = &mut self.lib.as_mut().unwrap().Items.Entry;
         text(ui, 62., 176., tr("Мои пресеты", "My presets"), 23., WHITE);
         ui.place(
-            rect(62., 210., 690., 36.),
+            rect(62., 210., 690. + dx, 36.),
             TextEdit::singleline(&mut self.name)
                 .char_limit(36)
                 .hint_text(tr("Название пресета", "Preset name"))
-                .desired_width(680.),
+                .desired_width(680. + dx),
         );
         text(
             ui,
@@ -873,7 +838,7 @@ impl App {
         let mut dirty = false;
         if btn(
             ui,
-            rect(766., 210., 186., 36.),
+            rect(766. + dx, 210., 186., 36.),
             tr("+  Сохранить", "+  Save"),
             true,
         ) {
@@ -905,6 +870,7 @@ impl App {
                                 Style: style,
                             },
                         );
+                        self.document.active = Some(items[0].clone());
                         self.name.clear();
                         self.confirm = None;
                         self.thumbs.clear();
@@ -920,7 +886,7 @@ impl App {
         if items.is_empty() {
             center(
                 ui,
-                rect(60., 395., 900., 45.),
+                rect(60., 395. + dy / 2., 900. + dx, 45.),
                 tr(
                     "Здесь появятся сохранённые прицелы",
                     "Your saved crosshairs will appear here",
@@ -930,10 +896,11 @@ impl App {
             );
         }
         let mut action = None;
-        let mut child = ui.new_child(UiBuilder::new().max_rect(rect(62., 265., 894., 422.)));
+        let mut child =
+            ui.new_child(UiBuilder::new().max_rect(rect(62., 265., 894. + dx, 422. + dy)));
         ScrollArea::vertical().show(&mut child, |u| {
             for (i, e) in items.iter().enumerate() {
-                let (r, _) = u.allocate_exact_size(vec2(870., 67.), Sense::hover());
+                let (r, _) = u.allocate_exact_size(vec2(870. + dx, 67.), Sense::hover());
                 if self.thumbs.len() <= i {
                     let a = &e.Style;
                     let art = if a.Mode == 2 {
@@ -962,7 +929,7 @@ impl App {
                 if let Some((j, delete)) = self.confirm.filter(|v| v.0 == i) {
                     text(
                         u,
-                        485.,
+                        485. + dx,
                         y + 17.,
                         if delete {
                             tr("Удалить?", "Delete?")
@@ -972,21 +939,41 @@ impl App {
                         15.,
                         MINT,
                     );
-                    if btn(u, rect(695., y, 105., 35.), tr("Да", "Yes"), true) {
+                    if btn(u, rect(695. + dx, y, 105., 35.), tr("Да", "Yes"), true) {
                         action = Some((j, if delete { 2 } else { 1 }));
                         self.confirm = None
                     }
-                    if btn(u, rect(808., y, 105., 35.), tr("Отмена", "Cancel"), false) {
+                    if btn(
+                        u,
+                        rect(808. + dx, y, 105., 35.),
+                        tr("Отмена", "Cancel"),
+                        false,
+                    ) {
                         self.confirm = None
                     }
                 } else {
-                    if btn(u, rect(578., y, 105., 35.), tr("Применить", "Apply"), true) {
+                    if btn(
+                        u,
+                        rect(578. + dx, y, 105., 35.),
+                        tr("Применить", "Apply"),
+                        true,
+                    ) {
                         action = Some((i, 0))
                     }
-                    if btn(u, rect(695., y, 105., 35.), tr("Обновить", "Update"), false) {
+                    if btn(
+                        u,
+                        rect(695. + dx, y, 105., 35.),
+                        tr("Обновить", "Update"),
+                        false,
+                    ) {
                         self.confirm = Some((i, false))
                     }
-                    if btn(u, rect(808., y, 105., 35.), tr("Удалить", "Delete"), false) {
+                    if btn(
+                        u,
+                        rect(808. + dx, y, 105., 35.),
+                        tr("Удалить", "Delete"),
+                        false,
+                    ) {
                         self.confirm = Some((i, true))
                     }
                 }
@@ -994,6 +981,8 @@ impl App {
         });
         if let Some((i, kind)) = action {
             if kind == 0 {
+                self.history.open_document();
+                self.document.active = Some(items[i].clone());
                 self.c.apply(items[i].Style.clone());
                 self.page = 0;
                 self.canvas = Canvas::default();
@@ -1018,7 +1007,16 @@ impl App {
             }
             if kind == 1 {
                 items[i].Style = style;
+                self.document.active = Some(items[i].clone());
             } else {
+                if self
+                    .document
+                    .active
+                    .as_ref()
+                    .is_some_and(|e| e.Name == items[i].Name)
+                {
+                    self.document.active = None;
+                }
                 items.remove(i);
             }
             dirty = true;
@@ -1175,7 +1173,7 @@ mod tests {
         drag(&mut app, pos2(486., 454.), pos2(502., 446.));
         assert_eq!((app.c.Layers[0].x, app.c.Layers[0].y), (2, -1));
         let side = app.c.Layers[0].size;
-        let corner = pos2(502., 446.) + Vec2::splat(side as f32 * 4.);
+        let corner = pos2(502., 471.) + Vec2::splat(side as f32 * 4.);
         drag(&mut app, corner, corner + Vec2::splat(16.));
         assert_eq!(app.c.Layers[0].size, side + 4);
         app.c.Layers[0].x = 0;
@@ -1188,9 +1186,9 @@ mod tests {
         let img = decode(&before).unwrap();
         assert_eq!(img.pixels().filter(|v| v[3] > 0).count(), 2);
         frame(&mut app, vec![], "draw");
-        click!(791., 610.);
+        click!(284., 227.);
         assert_ne!(app.c.Layers[1].png, before);
-        click!(860., 610.);
+        click!(369., 227.);
         assert_eq!(app.c.Layers[1].png, before);
         click!(189., 265.);
         assert!(!app.c.Layers[1].visible);
@@ -1250,6 +1248,12 @@ mod tests {
             ..Default::default()
         };
         let layers = app.c.Layers.clone();
+        keypress!(Key::N, ctrl);
+        assert_eq!(app.c.Layers.len(), 5);
+        assert_eq!(app.c.Active, 4);
+        assert!(app.c.Layers[4].png.is_empty() && app.studio.paint);
+        keypress!(Key::Z, ctrl);
+        assert_eq!(app.c.Layers, layers);
         keypress!(Key::Delete, Modifiers::NONE);
         assert_eq!(app.c.Layers.len(), 3);
         keypress!(Key::Z, ctrl);
@@ -1265,6 +1269,7 @@ mod tests {
         keypress!(Key::Z, ctrl);
         click!(1270., 280.);
         assert!(ctx.egui_wants_keyboard_input());
+        keypress!(Key::N, ctrl);
         keypress!(Key::Delete, Modifiers::NONE);
         assert_eq!(app.c.Layers.len(), 4);
         click!(710., 144.);
@@ -1276,7 +1281,7 @@ mod tests {
         click!(982., 45.);
         frame(&mut app, vec![], "");
         frame(&mut app, vec![], "history");
-        click!(360., 394.);
+        click!(360., 441.);
         assert_eq!(app.c.Layers.len(), 2);
         for _ in 0..8 {
             keypress!(Key::Y, ctrl);
@@ -1288,6 +1293,17 @@ mod tests {
         frame(&mut app, vec![], "");
         click!(740., 40.);
         frame(&mut app, vec![], "wide-settings");
+        click!(294., 103.);
+        assert_eq!(app.tab, 1);
+        frame(&mut app, vec![], "wide-presets");
+        click!(113., 103.);
+        assert_eq!(app.tab, 0);
+        click!(980., 170.);
+        assert_eq!(app.c.Mode, 0);
+        frame(&mut app, vec![], "wide-simple");
+        click!(1330., 170.);
+        assert_eq!(app.c.Mode, 4);
+        click!(740., 40.);
         view_width.set(1020);
         frame(&mut app, vec![], "");
         assert_eq!(app.tab, 4);
@@ -1303,6 +1319,37 @@ mod tests {
         click!(842., 227.);
         assert_eq!(app.lib.as_ref().unwrap().Items.Entry.len(), 1);
         frame(&mut app, vec![], "library");
+        click!(624., 292.);
+        assert_eq!(app.tab, 0);
+        assert_eq!(app.document.active.as_ref().unwrap().Name, "Mira Русский");
+        app.c.Layers[0].x = 16;
+        keypress!(Key::S, ctrl);
+        let (stored, _) = Store::open(&dir).unwrap().list().unwrap();
+        assert_eq!(stored.Items.Entry[0].Style.Layers[0].x, 16);
+        let share = dir.join("Share.mira");
+        presets::export(&share, &snapshot(&app.c)).unwrap();
+        assert!(presets::export(&share, &snapshot(&app.c)).is_err());
+        assert_eq!(presets::import(&share).unwrap().1.Layers, app.c.Layers);
+        keypress!(
+            Key::S,
+            Modifiers {
+                shift: true,
+                ..ctrl
+            }
+        );
+        assert!(app.document.draft.is_some());
+        keypress!(Key::Escape, Modifiers::NONE);
+        assert!(app.document.draft.is_none());
+        view_width.set(1480);
+        app.c.English = false;
+        frame(&mut app, vec![], "");
+        click!(680., 43.);
+        frame(&mut app, vec![], "file-menu");
+        keypress!(Key::Escape, Modifiers::NONE);
+        keypress!(Key::O, ctrl);
+        assert_eq!(app.tab, 1);
+        frame(&mut app, vec![], "opened-presets");
+        app.c.English = true;
         app.save();
         let saved = App::from_dir(std::ptr::null_mut(), true, true, dir.clone()).unwrap();
         assert_eq!(saved.c.UiZoom, 80);
@@ -1313,6 +1360,12 @@ mod tests {
         let (library, skipped) = Store::open(&dir).unwrap().list().unwrap();
         assert!(!skipped);
         assert_eq!(library.Items.Entry[0].Style.Layers[1].png, before);
+        click!(1080., 292.);
+        assert!(app.document.active.is_some());
+        keypress!(Key::Z, ctrl);
+        assert!(app.document.active.is_none());
+        keypress!(Key::S, ctrl);
+        assert!(app.document.draft.is_some());
         std::fs::remove_dir_all(dir.parent().unwrap()).unwrap();
     }
 }

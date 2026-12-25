@@ -1,4 +1,4 @@
-# Crosshair Mira 0.3.0-beta.10
+# Crosshair Mira 0.3.0-beta.11
 
 **English** · [Русский](README.ru.md)
 
@@ -35,6 +35,14 @@ Click the gear at the top center of the editor. Choose English or Russian to swi
 - **Advanced** gives inner and outer lines separate lengths, thicknesses, gaps, angles and opacity. Enable separate horizontal and vertical lengths to adjust each axis. Scroll down for more controls.
 - **Editor** combines up to 16 layers. Select a layer on the left. In **Design**, drag to move it or pull a corner to resize it. Use the wheel to zoom, right-drag to pan and **Fit** to restore the full view.
 
+### Working with presets
+
+Press Ctrl + N in the layer editor to add a blank drawing layer. Undo and redo sit on the canvas. Choose File → New preset to start a blank project.
+
+Ctrl + O opens the library. Choose Apply to open a named preset. Ctrl + S updates it. Click its name or press Ctrl + Shift + S to save a copy. If the file changed on disk, save under a different name. Going back to another project through History detaches the current file.
+
+Share saves a local .mira file. Choose an unused filename and send the file to someone who can load it through File → Import.
+
 ### Interface scale and history
 
 The interface defaults to 75% of its previous size. Adjust it from 50% to 100% in Settings, with Ctrl + mouse wheel or Ctrl + plus / minus. Ctrl + 0 restores 75%. Mira remembers your preference. Interface scale has no effect on crosshair size.
@@ -67,7 +75,7 @@ The beta stores settings and presets in `%LOCALAPPDATA%\CrosshairMira`. On first
 
 ### Import from Crosshair X
 
-Open **Presets** → **Import ZIP / JSON** and choose a mod.io ZIP or the JSON of one crosshair. Mira creates a new preset, adds a number for duplicate names and applies it. Save your current design before importing if you want to restore it later.
+Open **Presets** → **Import MIRA / ZIP / JSON** and choose a mod.io ZIP or the JSON of one crosshair. Mira creates a new preset, adds a number for duplicate names and applies it. Save your current design before importing if you want to restore it later.
 
 One model opens in Advanced mode. For 2–16 models, Editor creates a separate raster layer with its own offset for each model. You can edit the pixels of each layer. Layers do not retain source shape controls or firing effects. Blur and line shapes may differ. The JSON limit is 256 KiB. ZIP files are read in memory without extraction to disk.
 
@@ -90,5 +98,5 @@ To regenerate the bundled widget, run `.\gamebar\build.ps1` with MSVC x64 and Wi
 
 ### SHA-256
 
-- Crosshair Mira.exe  `7f649fd5cbf98bd2106f77f1680513b61b39e3bbc99a8e728e3168c1e4f00f7d`
-- CrosshairMira-Setup.msi  `0313575d65e42b1132aa33fdd4111f7311e2692478dedea7326b0fc1d2cd5c76`
+- Crosshair Mira.exe  `d99c643625c8c70f782a992a5bee3b2d07bafbbf5de3a14e8b6e85f11bb6a557`
+- CrosshairMira-Setup.msi  `2f446a271bd591baacb452417a752780c31b0419874feff52f8f04c52faecc60`

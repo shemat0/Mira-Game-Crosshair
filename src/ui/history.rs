@@ -1,6 +1,7 @@
 use super::*;
 
 struct Step {
+    document: u64,
     config: Config,
     paint: bool,
     label: (&'static str, &'static str),
@@ -8,6 +9,8 @@ struct Step {
 }
 #[derive(Default)]
 pub(super) struct History {
+    document: u64,
+    next_document: u64,
     steps: Vec<Step>,
     cursor: usize,
     open: bool,
@@ -87,6 +90,10 @@ fn change(a: &Config, b: &Config) -> (&'static str, &'static str) {
 }
 
 impl History {
+    pub(super) fn open_document(&mut self) {
+        self.next_document += 1;
+        self.document = self.next_document;
+    }
     fn record(&mut self, c: &Config, paint: bool) {
         let mut label = ("Начало", "Start");
         if let Some(current) = self.steps.get_mut(self.cursor) {
@@ -102,16 +109,21 @@ impl History {
             if prev.Layers == c.Layers {
                 prev.Active = c.Active;
             }
-            if prev == c {
+            if prev == c && self.document == current.document {
                 current.paint = paint;
                 return;
             }
-            label = change(prev, c);
+            label = if current.document != self.document {
+                ("Смена пресета", "Switch preset")
+            } else {
+                change(prev, c)
+            };
         }
         let bytes =
             c.Drawing.len() + c.Picture.len() + c.Layers.iter().map(|l| l.png.len()).sum::<usize>();
         self.steps.truncate(self.cursor + 1);
         self.steps.push(Step {
+            document: self.document,
             config: c.clone(),
             paint,
             label,
@@ -133,9 +145,14 @@ impl App {
         if index == self.history.cursor {
             return;
         }
+        // Old snapshots are never a write target for a different file.
+        if step.document != self.history.steps[self.history.cursor].document {
+            self.document.active = None;
+        }
         let mut target = step.config.clone();
         preferences(&mut target, &self.c);
         self.c = target;
+        self.history.document = step.document;
         self.history.cursor = index;
         self.history.scroll = true;
         self.studio.paint = step.paint;
@@ -151,6 +168,8 @@ impl App {
         let en = self.c.English;
         let t = |a, b| l(en, a, b);
         let busy = self.position.is_some()
+            || self.document.new
+            || self.document.draft.is_some()
             || self.moving
             || self.capture
             || self.studio.gallery
@@ -160,7 +179,8 @@ impl App {
         if !busy && !held && !typing {
             self.history.record(&self.c, self.studio.paint);
         }
-        let mut direction = std::mem::take(&mut self.canvas.navigate);
+        let mut direction: i8 = 0;
+        let mut create = false;
         let mut delete = false;
         if !busy && !typing && !held {
             ui.input(|input| {
@@ -179,14 +199,21 @@ impl App {
                             }
                             Key::Y if modifiers.ctrl && !modifiers.alt => direction = 1,
                             Key::Delete if modifiers.is_none() => delete = true,
+                            Key::N if modifiers.ctrl && !modifiers.alt && !modifiers.shift => {
+                                create = true
+                            }
                             _ => {}
                         }
                     }
                 }
             });
         }
-        if delete && self.c.Mode == 4 && !self.c.Layers.is_empty() {
-            self.delete_layer();
+        if (create || delete) && self.c.Mode == 4 && !self.c.Layers.is_empty() {
+            if create {
+                self.new_layer();
+            } else {
+                self.delete_layer();
+            }
             self.history.record(&self.c, self.studio.paint);
             ui.ctx().request_repaint();
         }
@@ -199,7 +226,12 @@ impl App {
         .into_iter()
         .enumerate()
         {
-            let r = rect(296. + i as f32 * 84., 28., 78., 34.);
+            let r = if self.c.Mode == 4 {
+                let origin = layers::board(ui).left_top() + vec2(12., -41.);
+                rect(origin.x + i as f32 * 84., origin.y, 78., 32.)
+            } else {
+                rect(150. + i as f32 * 82., 146., 76., 29.)
+            };
             if available {
                 if btn(ui, r, title, false) {
                     direction = if i == 0 { -1 } else { 1 };
@@ -211,16 +243,7 @@ impl App {
         }
         if btn(
             ui,
-            rect(
-                548. + if self.c.Mode >= 2 {
-                    layers::extra(ui) / 2.
-                } else {
-                    0.
-                },
-                28.,
-                116.,
-                34.,
-            ),
+            rect(548. + layers::extra(ui) / 2., 28., 116., 34.),
             t("История", "History"),
             self.history.open,
         ) {
@@ -234,7 +257,7 @@ impl App {
             Window::new(t("История", "History"))
                 .id(Id::new("edit-history"))
                 .open(&mut open)
-                .default_pos(pos2(244., 215.))
+                .default_pos(pos2(244., 262.))
                 .resizable(false)
                 .collapsible(false)
                 .show(ui.ctx(), |u| {

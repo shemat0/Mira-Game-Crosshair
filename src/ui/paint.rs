@@ -3,7 +3,6 @@ use super::*;
 pub(super) struct Canvas {
     pub image: Option<RgbaImage>,
     pub texture: Option<TextureHandle>,
-    pub(super) navigate: i8,
     erase: bool,
     mirror: bool,
     brush: i32,
@@ -359,8 +358,6 @@ impl Canvas {
             t("Кисть", "Brush"),
             t("Ластик", "Eraser"),
             t("Симметрия X/Y", "X/Y symmetry"),
-            t("Назад", "Undo"),
-            t("Вперёд", "Redo"),
             t("Очистить", "Clear"),
         ]
         .iter()
@@ -371,17 +368,15 @@ impl Canvas {
                 match i {
                     0 | 1 => rect(764. + dx + 106. * i as f32, 461., 100., 33.),
                     2 => rect(764. + dx, 504., 206., 33.),
-                    _ => rect(762. + dx + 71. * (i - 3) as f32, 594., 67., 33.),
+                    _ => rect(764. + dx, 594., 206., 33.),
                 },
                 s,
-                [!self.erase, self.erase, self.mirror, false, false, false][i],
+                [!self.erase, self.erase, self.mirror, false][i],
             ) {
                 match i {
                     0 => self.erase = false,
                     1 => self.erase = true,
                     2 => self.mirror = !self.mirror,
-                    3 => self.navigate = -1,
-                    4 => self.navigate = 1,
                     _ => {
                         self.image.as_mut().unwrap().fill(0);
                         self.commit(c)

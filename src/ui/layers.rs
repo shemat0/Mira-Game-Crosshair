@@ -16,7 +16,7 @@ pub(super) fn vertical(ui: &Ui) -> f32 {
     (ui.ctx().content_rect().height() - 804.).max(0.)
 }
 pub(super) fn board(ui: &Ui) -> Rect {
-    rect(234., 202., 504. + extra(ui), 504. + vertical(ui))
+    rect(234., 252., 504. + extra(ui), 454. + vertical(ui))
 }
 fn field(
     ui: &mut Ui,
@@ -81,6 +81,18 @@ impl App {
         l.png = tmp.Drawing;
         l.canvas = tmp.Canvas;
     }
+    pub(super) fn new_layer(&mut self) {
+        let mut layer = Layer::blank(format!(
+            "{} {}",
+            l(self.c.English, "Рисунок", "Drawing"),
+            self.c.Layers.len() + 1
+        ));
+        if self.c.Layers[self.c.Active].design.is_none() {
+            layer.canvas = self.c.Layers[self.c.Active].canvas.clone();
+            layer.size = self.c.Layers[self.c.Active].size;
+        }
+        self.add_layer(layer);
+    }
     pub(super) fn delete_layer(&mut self) {
         let i = self.c.Active;
         self.c.Layers.remove(i);
@@ -119,6 +131,12 @@ impl App {
         let dy = vertical(ui);
         let len = self.c.Layers.len();
         let i = self.c.Active;
+        let board_rect = board(ui);
+        ui.painter().rect_filled(
+            Rect::from_min_max(board_rect.min - vec2(0., 50.), board_rect.max),
+            8.,
+            Color32::from_rgb(19, 22, 27),
+        );
         card(ui, rect(30., 202., 194., 555. + dy));
         card(ui, rect(748. + dx, 202., 242., 555.));
         text(
@@ -280,19 +298,10 @@ impl App {
         if btn(
             ui,
             rect(42., 535. + dy, 169., 33.),
-            t("+ Рисунок", "+ Drawing"),
+            t("+ Рисунок   Ctrl+N", "+ Drawing   Ctrl+N"),
             false,
         ) {
-            let mut layer = Layer::blank(format!(
-                "{} {}",
-                t("Рисунок", "Drawing"),
-                self.c.Layers.len() + 1
-            ));
-            if self.c.Layers[self.c.Active].design.is_none() {
-                layer.canvas = self.c.Layers[self.c.Active].canvas.clone();
-                layer.size = self.c.Layers[self.c.Active].size;
-            }
-            self.add_layer(layer);
+            self.new_layer();
         }
         if btn(
             ui,
@@ -337,11 +346,7 @@ impl App {
                 drawing == (n == 1),
             ) {
                 if param && n == 1 {
-                    self.add_layer(Layer::blank(format!(
-                        "{} {}",
-                        t("Рисунок", "Drawing"),
-                        len + 1
-                    )));
+                    self.new_layer();
                     ui.ctx().request_repaint();
                     return;
                 }
@@ -955,9 +960,9 @@ impl App {
                 MUTED,
             );
         }
-        p.text(
-            view.left_top() + vec2(12., 10.),
-            Align2::LEFT_TOP,
+        ui.painter().text(
+            view.right_top() - vec2(14., 25.),
+            Align2::RIGHT_CENTER,
             format!("{:.0}%", k * 100.),
             FontId::proportional(13.),
             MUTED,

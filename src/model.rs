@@ -258,7 +258,7 @@ pub struct Items {
     #[serde(default)]
     pub Entry: Vec<Entry>,
 }
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct Entry {
     pub Name: String,
     pub Style: Config,

@@ -253,13 +253,10 @@ impl App {
     pub(super) fn editor(&mut self, ui: &mut Ui) {
         let en = self.c.English;
         let t = |a, b| l(en, a, b);
-        let extra = if self.c.Mode >= 2 {
-            super::layers::extra(ui)
-        } else {
-            0.
-        };
+        let extra = super::layers::extra(ui);
+        let dy = super::layers::vertical(ui);
         if self.c.Mode < 2 {
-            card(ui, rect(462., 136., 528., 568.));
+            card(ui, rect(462. + extra, 136., 528., 568. + dy));
         }
         for (n, title) in [
             t("Простой", "Simple"),
@@ -280,6 +277,7 @@ impl App {
                 } else {
                     self.c.Mode = n as i32;
                 }
+                ui.ctx().request_repaint();
                 self.page = 0;
             }
         }
@@ -295,7 +293,7 @@ impl App {
             .iter()
             .enumerate()
             {
-                let r = rect(482. + 36. * n as f32, 204., 29., 29.);
+                let r = rect(482. + extra + 36. * n as f32, 204., 29., 29.);
                 let [a, b, c] = rgb(s);
                 ui.painter().rect_filled(r, 6., Color32::from_rgb(a, b, c));
                 if *s == self.c.Color {
@@ -309,15 +307,17 @@ impl App {
                     self.c.Color = s.to_string()
                 }
             }
-            text(ui, 831., 218., &self.c.Color, 15., WHITE);
+            text(ui, 831. + extra, 218., &self.c.Color, 15., WHITE);
             let mut clr = rgb(&self.c.Color);
-            let mut child = ui.new_child(UiBuilder::new().max_rect(rect(923., 204., 46., 32.)));
+            let mut child =
+                ui.new_child(UiBuilder::new().max_rect(rect(923. + extra, 204., 46., 32.)));
             child.spacing_mut().interact_size = vec2(46., 29.);
             if child.color_edit_button_srgb(&mut clr).changed() {
                 self.c.Color = hex(clr)
             }
             let c = &mut self.c;
-            let mut child = ui.new_child(UiBuilder::new().max_rect(rect(482., 244., 486., 137.)));
+            let mut child =
+                ui.new_child(UiBuilder::new().max_rect(rect(482. + extra, 244., 486., 137.)));
             child.spacing_mut().item_spacing.y = 6.;
             row(
                 &mut child,
@@ -353,7 +353,7 @@ impl App {
                 5,
                 "px",
             );
-            line(ui, 482., 358., 484.);
+            line(ui, 482. + extra, 358., 484.);
             let titles = if c.Mode == 1 {
                 [
                     t("Внутренние", "Inner lines"),
@@ -366,7 +366,7 @@ impl App {
             for (n, s) in titles.iter().enumerate() {
                 if btn(
                     ui,
-                    rect(480. + 165. * n as f32, 373., 160., 33.),
+                    rect(480. + extra + 165. * n as f32, 373., 160., 33.),
                     s,
                     self.page == n as i32,
                 ) {
@@ -375,12 +375,12 @@ impl App {
             }
             let mut child = ui.new_child(
                 UiBuilder::new()
-                    .max_rect(rect(482., 415., 489., 273.))
+                    .max_rect(rect(482. + extra, 415., 489., 273. + dy))
                     .id_salt(("controls", c.Mode, self.page)),
             );
             ScrollArea::vertical().show(&mut child, |u| section(u, c, self.page));
         }
-        let scene = rect(30., 136., 416., 344.);
+        let scene = rect(30., 136., 416. + extra, 344. + dy);
         let preview_scale = self.c.Zoom as f32;
         let bg = [
             Color32::from_rgb(25, 38, 47),
@@ -390,10 +390,13 @@ impl App {
         ui.painter().rect_filled(scene, 13., bg);
         if self.c.Background == 0 {
             let stroke = Stroke::new(1.0f32, Color32::from_rgb(33, 48, 57));
-            for n in -8i32..=8 {
+            let span = (scene.width().max(scene.height()) / 48.).floor() as i32;
+            for n in -span..=span {
                 let p = scene.center() + Vec2::splat(n as f32 * 24.);
-                ui.painter().vline(p.x, scene.y_range(), stroke);
-                if n.abs() <= 6 {
+                if scene.x_range().contains(p.x) {
+                    ui.painter().vline(p.x, scene.y_range(), stroke);
+                }
+                if scene.y_range().contains(p.y) {
                     ui.painter().hline(scene.x_range(), p.y, stroke);
                 }
             }
@@ -421,7 +424,7 @@ impl App {
         ];
         if btn(
             ui,
-            rect(343., 147., 92., 28.),
+            rect(343. + extra, 147., 92., 28.),
             backs[self.c.Background as usize],
             false,
         ) {
@@ -430,7 +433,12 @@ impl App {
         for (i, n) in [1, 2, 4, 8].iter().enumerate() {
             if btn(
                 ui,
-                rect(120. + 46. * i as f32, scene.bottom() - 44., 42., 31.),
+                rect(
+                    120. + extra / 2. + 46. * i as f32,
+                    scene.bottom() - 44.,
+                    42.,
+                    31.,
+                ),
                 &format!("{n}×"),
                 self.c.Zoom == *n,
             ) {
@@ -438,15 +446,15 @@ impl App {
             }
         }
         ui.place(
-            rect(308., scene.bottom() - 44., 50., 31.),
+            rect(308. + extra / 2., scene.bottom() - 44., 50., 31.),
             DragValue::new(&mut self.c.Zoom).range(1..=8).suffix("×"),
         );
         {
-            card(ui, rect(30., 492., 416., 108.));
+            card(ui, rect(30., 492. + dy, 416. + extra, 108.));
             text(
                 ui,
                 48.,
-                516.,
+                516. + dy,
                 t("Готовые формы", "Quick shapes"),
                 17.,
                 WHITE,
@@ -457,7 +465,12 @@ impl App {
                 }
             }
             for i in 0..6 {
-                let r = rect(48. + 64. * i as f32, 537., 57., 46.);
+                let r = rect(
+                    48. + (64. + extra / 6.) * i as f32,
+                    537. + dy,
+                    57. + extra / 6.,
+                    46.,
+                );
                 if btn(ui, r, "", false) {
                     let mut a = preset(i);
                     a.Color = self.c.Color.clone();
@@ -474,16 +487,17 @@ impl App {
                 drawtex(ui, &self.icons[i], r, 1.);
             }
         }
-        card(ui, rect(30., 612., 416., 92.));
+        card(ui, rect(30., 612. + dy, 416. + extra, 92.));
         text(
             ui,
             48.,
-            638.,
+            638. + dy,
             t("Экран и положение", "Display and position"),
             17.,
             WHITE,
         );
-        let mut screen = ui.new_child(UiBuilder::new().max_rect(rect(48., 652., 232., 36.)));
+        let mut screen =
+            ui.new_child(UiBuilder::new().max_rect(rect(48., 652. + dy, 232. + extra, 36.)));
         screen.spacing_mut().interact_size.y = 34.;
         let label = |n: usize, m: Screen| {
             format!(
@@ -499,7 +513,7 @@ impl App {
             )
         };
         ComboBox::from_id_salt("mon")
-            .width(231.)
+            .width(231. + extra)
             .selected_text(label(self.c.Monitor as usize, self.monitor()))
             .show_ui(&mut screen, |u| {
                 for (n, m) in self.screens.iter().enumerate() {
@@ -508,7 +522,7 @@ impl App {
             });
         if btn(
             ui,
-            rect(290., 652., 137., 35.),
+            rect(290. + extra, 652. + dy, 137., 35.),
             t("Положение", "Position"),
             false,
         ) {
