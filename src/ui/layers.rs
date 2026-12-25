@@ -1,4 +1,15 @@
 use super::*;
+#[derive(Default)]
+pub(super) struct Studio {
+    paint: bool,
+    zoom: f32,
+    pan: Vec2,
+    pub(super) thumbs: Vec<(String, Option<TextureHandle>)>,
+    scroll: bool,
+}
+pub(super) fn board() -> Rect {
+    rect(234., 202., 504., 504.)
+}
 fn field(
     ui: &mut Ui,
     x: f32,
@@ -8,14 +19,42 @@ fn field(
     range: std::ops::RangeInclusive<i32>,
     unit: &str,
 ) {
-    text(ui, x, y + 13., label, 13., MUTED);
+    text(ui, x, y, label, 13., MUTED);
     ui.place(
-        rect(x + 68., y, 81., 27.),
+        rect(x, y + 13., 97., 28.),
         DragValue::new(v).range(range).suffix(unit),
     );
 }
+fn color(ui: &mut Ui, y: f32, value: &mut String) {
+    let mut c = rgb(value);
+    let mut picker = ui.new_child(UiBuilder::new().max_rect(rect(764., y, 56., 29.)));
+    picker.spacing_mut().interact_size = vec2(54., 28.);
+    if picker.color_edit_button_srgb(&mut c).changed() {
+        *value = hex(c);
+    }
+    let id = Id::new("studio_hex");
+    let mut typed = ui
+        .data(|d| d.get_temp::<String>(id))
+        .unwrap_or_else(|| value.clone());
+    let edit = ui.place(
+        rect(830., y, 140., 28.),
+        TextEdit::singleline(&mut typed).id(id).char_limit(7),
+    );
+    if edit.has_focus() {
+        ui.data_mut(|d| d.insert_temp(id, typed.clone()));
+    } else {
+        ui.data_mut(|d| d.remove::<String>(id));
+    }
+    let code = typed.trim_start_matches('#');
+    if edit.changed() && code.len() == 6 && code.bytes().all(|b| b.is_ascii_hexdigit()) {
+        *value = hex(rgb(code));
+    }
+}
 impl App {
     pub(super) fn edit_pixels(&mut self, ui: Option<&mut Ui>) {
+        if let Some(ui) = ui.as_deref() {
+            self.canvas.reference(ui, &self.c);
+        }
         let l = &mut self.c.Layers[self.c.Active];
         let mut tmp = Config {
             Mode: 2,
@@ -35,6 +74,8 @@ impl App {
     }
     fn select_layer(&mut self, i: usize) {
         self.c.Active = i;
+        self.studio.paint = self.c.Layers[i].design.is_none() && self.c.Layers[i].png.is_empty();
+        self.studio.scroll = true;
         self.remove_layer = None;
         self.canvas = Canvas::default();
     }
@@ -50,13 +91,50 @@ impl App {
     pub(super) fn layer_panel(&mut self, ui: &mut Ui) {
         let en = self.c.English;
         let t = |a, b| l(en, a, b);
+        let mut child = ui.new_child(UiBuilder::new().max_rect(ui.max_rect()).id_salt("studio"));
+        let ui = &mut child;
+        ui.visuals_mut().widgets.inactive.bg_stroke =
+            Stroke::new(1.0f32, Color32::from_rgb(59, 67, 78));
+        ui.visuals_mut().widgets.inactive.bg_fill = TILE;
         let len = self.c.Layers.len();
         let i = self.c.Active;
-        card(ui, rect(30., 378., 416., 222.));
+        card(ui, rect(30., 202., 194., 555.));
+        card(ui, rect(748., 202., 242., 555.));
+        text(
+            ui,
+            32.,
+            165.,
+            t("Редактор слоёв", "Layer editor"),
+            21.,
+            WHITE,
+        );
+        let mut display = ui.new_child(UiBuilder::new().max_rect(rect(214., 150., 110., 36.)));
+        display.spacing_mut().interact_size.y = 34.;
+        ComboBox::from_id_salt("studio-monitor")
+            .width(110.)
+            .selected_text(format!("{} {}", t("Экран", "Display"), self.c.Monitor + 1))
+            .show_ui(&mut display, |u| {
+                for (n, m) in self.screens.iter().enumerate() {
+                    u.selectable_value(
+                        &mut self.c.Monitor,
+                        n as i32,
+                        format!("{}   {} × {}", n + 1, m.w, m.h),
+                    );
+                }
+            });
+        if btn(
+            ui,
+            rect(334., 150., 113., 34.),
+            t("Положение", "Position"),
+            false,
+        ) {
+            self.position = Some((self.c.X, self.c.Y));
+        }
+
         text(
             ui,
             46.,
-            401.,
+            224.,
             &format!("{}   {len}/16", t("Слои", "Layers")),
             16.,
             WHITE,
@@ -77,7 +155,12 @@ impl App {
         {
             if btn(
                 ui,
-                rect(158. + n as f32 * 68., 387., 64., 29.),
+                rect(
+                    42. + (n % 2) as f32 * 87.,
+                    451. + (n / 2) as f32 * 36.,
+                    82.,
+                    30.,
+                ),
                 title,
                 confirm && n == 3,
             ) {
@@ -112,54 +195,78 @@ impl App {
         }
         let mut panel = ui.new_child(
             UiBuilder::new()
-                .max_rect(rect(44., 425., 389., 161.))
+                .max_rect(rect(41., 246., 177., 194.))
                 .id_salt("layer-list"),
         );
+        self.studio.thumbs.resize_with(len, Default::default);
         let mut select = None;
         ScrollArea::vertical().show(&mut panel, |u| {
             for (index, layer) in self.c.Layers.iter_mut().enumerate().rev() {
-                let (r, _) = u.allocate_exact_size(vec2(371., 36.), Sense::hover());
-                if index == self.c.Active
-                    && self.c.Active + 1 == len
-                    && ui.input(|inp| inp.pointer.any_click())
-                    && ui.input(|inp| {
-                        inp.pointer
-                            .interact_pos()
-                            .is_some_and(|p| p.y < 240. && p.x > 475.)
-                    })
-                {
-                    u.scroll_to_rect(r, Some(Align::Min));
+                let (r, _) = u.allocate_exact_size(vec2(163., 38.), Sense::hover());
+                if index == i && self.studio.scroll {
+                    u.scroll_to_rect(r, None);
                 }
-                u.push_id(index, |u| {
-                    if btn(
-                        u,
-                        rect(r.left(), r.top(), 302., 34.),
-                        &format!("{:02}    {}", index + 1, layer.name),
-                        index == self.c.Active,
-                    ) {
-                        select = Some(index);
-                    }
-                    if btn(
-                        u,
-                        rect(r.left() + 308., r.top(), 63., 34.),
-                        if layer.visible {
-                            t("Вкл", "On")
-                        } else {
-                            t("Выкл", "Off")
-                        },
-                        layer.visible,
-                    ) {
-                        layer.visible = !layer.visible;
-                    }
-                });
+                let x = r.left();
+                let y = r.top();
+                if btn(u, rect(x, y, 128., 36.), "", index == i) {
+                    select = Some(index);
+                }
+                let thumb = rect(x + 4., y + 4., 28., 28.);
+                u.painter().rect_filled(thumb, 4., BG);
+                let cached = &mut self.studio.thumbs[index];
+                if cached.0 != layer.png {
+                    cached.0 = layer.png.clone();
+                    cached.1 = decode(&layer.png).map(|img| {
+                        let img = image::imageops::thumbnail(&img, 26, 26);
+                        u.ctx().load_texture(
+                            "layer-thumb",
+                            ColorImage::from_rgba_unmultiplied(
+                                [img.width() as _, img.height() as _],
+                                img.as_raw(),
+                            ),
+                            TextureOptions::LINEAR,
+                        )
+                    });
+                }
+                if let Some(tex) = &cached.1 {
+                    drawtex(u, tex, thumb, 1.);
+                }
+                let title = layer.name.chars().take(11).collect::<String>();
+                u.painter_at(rect(x + 36., y, 90., 36.)).text(
+                    pos2(x + 37., y + 18.),
+                    Align2::LEFT_CENTER,
+                    title,
+                    FontId::proportional(13.),
+                    if index == i { MINT } else { WHITE },
+                );
+                let eye = rect(x + 132., y, 32., 36.);
+                if btn(u, eye, "", false) {
+                    layer.visible = !layer.visible;
+                }
+                let col = if layer.visible { MINT } else { MUTED };
+                let pt = eye.center();
+                u.painter().add(Shape::ellipse_stroke(
+                    pt,
+                    vec2(8., 5.),
+                    Stroke::new(1.3f32, col),
+                ));
+                if layer.visible {
+                    u.painter().circle_filled(pt, 2.4, col);
+                } else {
+                    u.painter().line_segment(
+                        [pt - vec2(7., -7.), pt + vec2(7., -7.)],
+                        Stroke::new(1.4f32, col),
+                    );
+                }
             }
         });
+        self.studio.scroll = false;
         if let Some(index) = select {
             self.select_layer(index)
         }
         if btn(
             ui,
-            rect(480., 201., 153., 32.),
+            rect(42., 535., 169., 33.),
             t("+ Рисунок", "+ Drawing"),
             false,
         ) {
@@ -168,13 +275,15 @@ impl App {
                 t("Рисунок", "Drawing"),
                 self.c.Layers.len() + 1
             ));
-            layer.canvas = self.c.Layers[self.c.Active].canvas.clone();
-            layer.size = self.c.Layers[self.c.Active].size;
+            if self.c.Layers[self.c.Active].design.is_none() {
+                layer.canvas = self.c.Layers[self.c.Active].canvas.clone();
+                layer.size = self.c.Layers[self.c.Active].size;
+            }
             self.add_layer(layer);
         }
         if btn(
             ui,
-            rect(640., 201., 157., 32.),
+            rect(42., 574., 169., 33.),
             t("+ Картинка", "+ Image"),
             false,
         ) && let Some(path) = win::pick(self.hwnd)
@@ -189,8 +298,8 @@ impl App {
         }
         if btn(
             ui,
-            rect(804., 201., 165., 32.),
-            t("+ Прицел", "+ Crosshair"),
+            rect(42., 613., 169., 33.),
+            t("+ Копия прицела", "+ Snapshot"),
             false,
         ) {
             let mut style = self.c.clone();
@@ -201,17 +310,45 @@ impl App {
             }
             self.add_layer(Layer::image(t("Прицел", "Crosshair").into(), &rgba(&p)));
         }
-        let layer = &mut self.c.Layers[self.c.Active];
+        let i = self.c.Active;
+        let param = self.c.Layers[i].design.is_some();
+        let drawing = self.studio.paint && !param;
+        for (n, title) in [t("Дизайн", "Design"), t("Рисование", "Paint")]
+            .iter()
+            .enumerate()
+        {
+            if btn(
+                ui,
+                rect(764. + 106. * n as f32, 218., 100., 33.),
+                title,
+                drawing == (n == 1),
+            ) {
+                if param && n == 1 {
+                    self.add_layer(Layer::blank(format!(
+                        "{} {}",
+                        t("Рисунок", "Drawing"),
+                        len + 1
+                    )));
+                    ui.ctx().request_repaint();
+                    return;
+                }
+                self.studio.paint = n == 1;
+                ui.ctx().request_repaint();
+            }
+        }
+        let layer = &mut self.c.Layers[i];
         ui.place(
-            rect(481., 244., 148., 28.),
+            rect(764., 264., 206., 30.),
             TextEdit::singleline(&mut layer.name)
                 .char_limit(24)
                 .hint_text(t("Имя слоя", "Layer name")),
         );
+        field(ui, 764., 314., "X", &mut layer.x, -512..=512, " px");
+        field(ui, 872., 314., "Y", &mut layer.y, -512..=512, " px");
         field(
             ui,
-            644.,
-            244.,
+            764.,
+            376.,
             t("Размер", "Size"),
             &mut layer.size,
             1..=1024,
@@ -219,30 +356,428 @@ impl App {
         );
         field(
             ui,
-            811.,
-            244.,
-            t("Поворот", "Angle"),
+            872.,
+            376.,
+            t("Поворот", "Rotation"),
             &mut layer.angle,
             0..=360,
             "°",
         );
-        field(ui, 481., 282., "X", &mut layer.x, -512..=512, " px");
-        field(ui, 644., 282., "Y", &mut layer.y, -512..=512, " px");
-        field(
-            ui,
-            811.,
-            282.,
-            t("Альфа", "Opacity"),
-            &mut layer.opacity,
-            0..=100,
-            "%",
-        );
-        self.edit_pixels(Some(ui));
-        let mut color = rgb(&self.c.Color);
-        let mut picker = ui.new_child(UiBuilder::new().max_rect(rect(789., 594., 165., 19.)));
-        picker.spacing_mut().interact_size = vec2(164., 18.);
-        if picker.color_edit_button_srgb(&mut color).changed() {
-            self.c.Color = hex(color);
+        line(ui, 764., 434., 206.);
+        if self.studio.paint && !param {
+            self.edit_pixels(Some(ui));
+            color(ui, 711., &mut self.c.Color);
+            text(ui, 245., 735., t("Зум", "Zoom"), 13., MUTED);
+        } else {
+            field(
+                ui,
+                764.,
+                454.,
+                t("Видимость", "Opacity"),
+                &mut layer.opacity,
+                0..=100,
+                "%",
+            );
+            if let Some(d) = &mut layer.design {
+                let old = d.clone();
+                field(
+                    ui,
+                    872.,
+                    454.,
+                    t("Размытие", "Blur"),
+                    &mut d.blur,
+                    0..=12,
+                    " px",
+                );
+                color(ui, 510., &mut d.color);
+                let cross = d.kind == 0;
+                field(
+                    ui,
+                    764.,
+                    557.,
+                    if cross {
+                        t("Длина", "Length")
+                    } else {
+                        t("Ширина", "Width")
+                    },
+                    &mut d.length,
+                    1..=128,
+                    " px",
+                );
+                field(
+                    ui,
+                    872.,
+                    557.,
+                    if cross {
+                        t("Толщина", "Thickness")
+                    } else {
+                        t("Высота", "Height")
+                    },
+                    &mut d.width,
+                    1..=128,
+                    " px",
+                );
+                field(
+                    ui,
+                    764.,
+                    617.,
+                    t("Обводка", "Outline"),
+                    &mut d.outline,
+                    0..=8,
+                    " px",
+                );
+                if cross {
+                    field(
+                        ui,
+                        872.,
+                        617.,
+                        t("Отступ", "Gap"),
+                        &mut d.gap,
+                        0..=64,
+                        " px",
+                    );
+                    field(
+                        ui,
+                        764.,
+                        681.,
+                        t("Точка", "Center dot"),
+                        &mut d.dot,
+                        0..=48,
+                        " px",
+                    );
+                    if btn(
+                        ui,
+                        rect(872., 674., 98., 31.),
+                        t("Скруглить", "Round"),
+                        d.round,
+                    ) {
+                        d.round = !d.round;
+                    }
+                    if btn(ui, rect(872., 711., 98., 31.), t("Верх", "Top arm"), d.top) {
+                        d.top = !d.top;
+                    }
+                } else {
+                    for (n, s) in [t("Прям.", "Rect"), t("Овал", "Oval"), t("Треуг.", "Tri")]
+                        .iter()
+                        .enumerate()
+                    {
+                        if btn(
+                            ui,
+                            rect(764. + n as f32 * 70., 682., 65., 33.),
+                            s,
+                            d.kind == n as i32 + 1,
+                        ) {
+                            d.kind = n as i32 + 1;
+                        }
+                    }
+                }
+                if *d != old {
+                    layer.rebuild();
+                }
+            } else {
+                if btn(
+                    ui,
+                    rect(872., 466., 98., 30.),
+                    t("В центр", "Center"),
+                    false,
+                ) {
+                    layer.x = 0;
+                    layer.y = 0;
+                }
+                text(
+                    ui,
+                    764.,
+                    542.,
+                    t("Пиксельный слой", "Pixel layer"),
+                    17.,
+                    WHITE,
+                );
+                text(
+                    ui,
+                    764.,
+                    575.,
+                    t("Откройте «Рисование»,", "Switch to Paint to draw,"),
+                    14.,
+                    MUTED,
+                );
+                text(
+                    ui,
+                    764.,
+                    598.,
+                    t("чтобы рисовать или менять", "erase pixels or change"),
+                    14.,
+                    MUTED,
+                );
+                text(
+                    ui,
+                    764.,
+                    621.,
+                    t("размер холста.", "the canvas size."),
+                    14.,
+                    MUTED,
+                );
+            }
+            self.design_view(ui);
+        }
+        if self.preview.as_ref().is_none_or(|(c, _)| c != &self.c) {
+            let pix = self.raster();
+            self.preview = Some((self.c.clone(), texture(ui, &pix)));
+        }
+        let tex = &self.preview.as_ref().unwrap().1;
+        let mini = rect(42., 660., 169., 83.);
+        ui.painter().rect_filled(mini, 7., BG);
+        drawtex(ui, tex, mini, (75. / tex.size_vec2().y).min(4.));
+        if !self.studio.paint || param {
+            ui.painter_at(board()).image(
+                tex.id(),
+                Rect::from_center_size(
+                    board().center() + self.studio.pan,
+                    tex.size_vec2() * self.studio.zoom,
+                ),
+                rect(0., 0., 1., 1.),
+                Color32::WHITE,
+            );
+            self.selection(ui);
         }
     }
+    pub(super) fn open_studio(&mut self) {
+        let first = self.c.Mode < 2 && self.c.Layers.is_empty() && self.c.Drawing.is_empty();
+        self.c.enter_editor();
+        if first {
+            self.c.Layers[0] = self.geometry(0);
+            self.select_layer(0);
+        }
+    }
+    fn geometry(&self, kind: i32) -> Layer {
+        let en = self.c.English;
+        let t = |a, b| l(en, a, b);
+        let label = [
+            t("Прицел", "Crosshair"),
+            t("Прямоуг.", "Rectangle"),
+            t("Эллипс", "Ellipse"),
+            t("Треуг.", "Triangle"),
+        ][kind as usize];
+        let mut layer = Layer::blank(label.into());
+        let c = &self.c;
+        layer.design = Some(Design {
+            kind,
+            color: c.Color.clone(),
+            length: if kind == 0 { c.Length } else { 16 },
+            width: if kind == 0 { c.Width } else { 12 },
+            gap: c.Gap,
+            outline: if kind == 0 { c.Outline } else { 0 },
+            dot: if kind == 0 && c.Dot { c.Diameter } else { 0 },
+            blur: 0,
+            round: c.Round,
+            top: c.Top,
+        });
+        layer.rebuild();
+        layer
+    }
+    fn design_view(&mut self, ui: &mut Ui) {
+        let view = board();
+        let en = self.c.English;
+        let t = |a, b| l(en, a, b);
+        if self.studio.zoom == 0. {
+            self.fit();
+        }
+        let response = ui
+            .interact(view, Id::new("design-stage"), Sense::click_and_drag())
+            .on_hover_cursor(CursorIcon::Move);
+        if response.hovered() {
+            let wheel = ui.input(|i| i.smooth_scroll_delta.y);
+            self.studio.zoom = (self.studio.zoom * (wheel / 240.).exp()).clamp(0.125, 32.);
+        }
+        if response.dragged_by(PointerButton::Secondary) {
+            self.studio.pan += response.drag_delta();
+        }
+        let k = self.studio.zoom;
+        let center = view.center() + self.studio.pan;
+        let painter = ui.painter_at(view);
+        painter.rect_filled(view, 8., Color32::from_rgb(19, 22, 27));
+        let spacing = if k >= 12. {
+            k
+        } else if k >= 2. {
+            k * 8.
+        } else {
+            32.
+        };
+        let grid = Stroke::new(1.0f32, Color32::from_rgb(28, 32, 39));
+        for n in -23..=23 {
+            let d = n as f32 * spacing;
+            painter.vline(
+                view.center().x + self.studio.pan.x % spacing + d,
+                view.y_range(),
+                grid,
+            );
+            painter.hline(
+                view.x_range(),
+                view.center().y + self.studio.pan.y % spacing + d,
+                grid,
+            );
+        }
+        let guide = Stroke::new(1.0f32, Color32::from_gray(68));
+        painter.vline(center.x, view.y_range(), guide);
+        painter.hline(view.x_range(), center.y, guide);
+        let layer = &mut self.c.Layers[self.c.Active];
+        let id = response.id.with("start");
+        if response.drag_started_by(PointerButton::Primary) {
+            let p = response.interact_pointer_pos().unwrap_or(center)
+                - response.total_drag_delta().unwrap_or_default();
+            let delta = (p - center - vec2(layer.x as f32, layer.y as f32) * k).abs();
+            let corner = (delta - layer_half(layer, k)).abs().max_elem() < 9.;
+            ui.data_mut(|d| {
+                d.insert_temp(id, (layer.x, layer.y, layer.size, corner, delta.length()))
+            });
+        }
+        if response.dragged_by(PointerButton::Primary)
+            && let Some((x, y, size, corner, dist)) =
+                ui.data(|d| d.get_temp::<(i32, i32, i32, bool, f32)>(id))
+        {
+            if corner && dist > 0. {
+                if let Some(p) = response.interact_pointer_pos() {
+                    layer.size = ((size as f32
+                        * (p - center - vec2(x as f32, y as f32) * k).length()
+                        / dist)
+                        .round() as i32)
+                        .clamp(1, 1024);
+                }
+            } else {
+                let d = response.total_drag_delta().unwrap_or_default() / k;
+                layer.x = (x + d.x.round() as i32).clamp(-512, 512);
+                layer.y = (y + d.y.round() as i32).clamp(-512, 512);
+            }
+        }
+        for (n, title) in [
+            t("+ Прицел", "+ Sight"),
+            t("+ Прямоуг.", "+ Rect"),
+            t("+ Эллипс", "+ Ellipse"),
+            t("+ Треуг.", "+ Triangle"),
+        ]
+        .iter()
+        .enumerate()
+        {
+            let r = rect(234. + n as f32 * 100., 718., 95., 34.);
+            let clicked = btn(ui, r, "", false);
+            let p = r.center() - vec2(31., 0.);
+            let stroke = Stroke::new(1.5f32, MINT);
+            match n {
+                0 => {
+                    for axis in [Vec2::X, Vec2::Y] {
+                        for sign in [-1., 1.] {
+                            ui.painter()
+                                .line_segment([p + axis * sign * 2., p + axis * sign * 8.], stroke);
+                        }
+                    }
+                }
+                1 => {
+                    ui.painter().rect_stroke(
+                        Rect::from_center_size(p, vec2(14., 12.)),
+                        2.,
+                        stroke,
+                        StrokeKind::Inside,
+                    );
+                }
+                2 => {
+                    ui.painter().circle_stroke(p, 6.5, stroke);
+                }
+                _ => {
+                    ui.painter().add(Shape::closed_line(
+                        vec![p - vec2(0., 7.), p + vec2(7., 6.), p + vec2(-7., 6.)],
+                        stroke,
+                    ));
+                }
+            }
+            text(
+                ui,
+                r.left() + 29.,
+                r.center().y,
+                title.trim_start_matches("+ "),
+                13.,
+                WHITE,
+            );
+            if clicked {
+                self.add_layer(self.geometry(n as i32));
+            }
+        }
+        if btn(ui, rect(636., 718., 102., 34.), t("Вписать", "Fit"), false) {
+            self.fit();
+            ui.ctx().request_repaint();
+        }
+    }
+    fn fit(&mut self) {
+        self.studio.zoom = (180. / extent(&self.c)).clamp(0.125, 8.);
+        self.studio.pan = Vec2::ZERO;
+    }
+    fn selection(&self, ui: &Ui) {
+        let view = board();
+        let p = ui.painter_at(view);
+        let layer = &self.c.Layers[self.c.Active];
+        let k = self.studio.zoom;
+        let c = view.center() + self.studio.pan + vec2(layer.x as f32, layer.y as f32) * k;
+        let box_rect = Rect::from_center_size(c, layer_half(layer, k) * 2.);
+        let blue = Color32::from_rgb(64, 131, 246);
+        if layer.visible {
+            p.rect_stroke(box_rect, 0., Stroke::new(1.4f32, blue), StrokeKind::Outside);
+            for pt in [
+                box_rect.left_top(),
+                box_rect.right_top(),
+                box_rect.left_bottom(),
+                box_rect.right_bottom(),
+            ] {
+                let r = Rect::from_center_size(pt, Vec2::splat(7.));
+                p.rect_filled(r, 1., Color32::WHITE);
+                p.rect_stroke(r, 1., Stroke::new(1.0f32, blue), StrokeKind::Inside);
+            }
+            let scale = layer.size as f32 / layer.canvas.Width.max(layer.canvas.Height) as f32;
+            let size = format!(
+                "{:.0} × {:.0} px",
+                layer.canvas.Width as f32 * scale,
+                layer.canvas.Height as f32 * scale
+            );
+            for (y, title) in [
+                (box_rect.top() - 17., layer.name.as_str()),
+                (box_rect.bottom() + 17., size.as_str()),
+            ] {
+                let galley =
+                    p.layout_no_wrap(title.into(), FontId::proportional(12.), Color32::WHITE);
+                let label = Rect::from_center_size(pos2(c.x, y), galley.size());
+                p.rect_filled(label.expand2(vec2(6., 3.)), 3., blue);
+                p.galley(label.min, galley, Color32::WHITE);
+            }
+        } else {
+            center(
+                ui,
+                view,
+                l(self.c.English, "Слой скрыт", "Hidden layer"),
+                16.,
+                MUTED,
+            );
+        }
+        p.text(
+            view.left_top() + vec2(12., 10.),
+            Align2::LEFT_TOP,
+            format!("{:.0}%", k * 100.),
+            FontId::proportional(13.),
+            MUTED,
+        );
+        p.text(
+            view.left_bottom() + vec2(12., -10.),
+            Align2::LEFT_BOTTOM,
+            l(
+                self.c.English,
+                "Колесо — масштаб     ПКМ — холст",
+                "Wheel to zoom     Right-drag to pan",
+            ),
+            FontId::proportional(13.),
+            MUTED,
+        );
+    }
+}
+fn layer_half(layer: &Layer, k: f32) -> Vec2 {
+    let (a, b) = (layer.angle as f32).to_radians().sin_cos();
+    let w = layer.canvas.Width as f32;
+    let h = layer.canvas.Height as f32;
+    vec2(w * b.abs() + h * a.abs(), h * b.abs() + w * a.abs())
+        * (layer.size as f32 * k * 0.5 / w.max(h))
 }

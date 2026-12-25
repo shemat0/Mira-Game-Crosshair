@@ -164,6 +164,7 @@ pub struct App {
     icons: Vec<TextureHandle>,
     thumbs: Vec<TextureHandle>,
     canvas: Canvas,
+    studio: layers::Studio,
     remove_layer: Option<usize>,
     photo: Option<RgbaImage>,
     saved: Option<Config>,
@@ -222,6 +223,7 @@ impl App {
             icons: vec![],
             thumbs: vec![],
             canvas: Canvas::default(),
+            studio: Default::default(),
             remove_layer: None,
             photo: None,
             saved: None,
@@ -244,6 +246,7 @@ impl App {
     pub fn free_ui(&mut self) {
         self.icons.clear();
         self.thumbs.clear();
+        self.studio.thumbs.clear();
         self.preview = None;
         if self.c.Mode == 4 && !self.c.Layers.is_empty() {
             self.edit_pixels(None);
@@ -345,6 +348,7 @@ impl App {
         self.c.apply(entries[idx].Style.clone());
         self.page = 0;
         self.canvas = Canvas::default();
+        self.studio = Default::default();
         self.photo = None;
         self.confirm = None;
         Some(entries[idx].Name.clone())
@@ -491,50 +495,52 @@ impl App {
                 );
             }
         }
-        let hot = if self.capture {
-            tr("Нажмите сочетание…", "Press shortcut…").to_string()
-        } else if self.hot == 0 {
-            tr("Назначить сочетание", "Set shortcut").to_string()
-        } else {
-            format!(
-                "{}{}{}{}",
-                if self.c.Mods & 2 != 0 { "Ctrl + " } else { "" },
-                if self.c.Mods & 1 != 0 { "Alt + " } else { "" },
-                if self.c.Mods & 4 != 0 { "Shift + " } else { "" },
-                win::key_name(self.c.Vk)
-            )
-        };
-        if btn(ui, rect(30., 720., 188., 34.), &hot, self.capture) {
-            self.capture = !self.capture;
-            self.notice.clear()
-        }
-        let hint = if self.capture {
-            tr(
-                "Ctrl, Alt или Shift + клавиша либо F1–F24   ·   Esc — отмена",
-                "Ctrl, Alt or Shift + key or F1–F24   ·   Esc to cancel",
-            )
-        } else if self.hot == 0 && self.tried {
-            tr(
-                "Сочетание занято. Выберите другое.",
-                "Shortcut unavailable. Choose another.",
-            )
-        } else {
-            tr(
-                "Скрыть / показать прицел   ·   Нажмите для замены",
-                "Toggle crosshair   ·   Click the shortcut to change it",
-            )
-        };
-        text(ui, 232., 737., hint, 13., MUTED);
-        if self.tab == 0
-            && btn(
-                ui,
-                rect(808., 720., 182., 34.),
-                tr("Сбросить настройки", "Reset settings"),
-                false,
-            )
-        {
-            self.c.apply(Config::default());
-            self.page = 0
+        if self.tab != 0 || self.c.Mode < 2 {
+            let hot = if self.capture {
+                tr("Нажмите сочетание…", "Press shortcut…").to_string()
+            } else if self.hot == 0 {
+                tr("Назначить сочетание", "Set shortcut").to_string()
+            } else {
+                format!(
+                    "{}{}{}{}",
+                    if self.c.Mods & 2 != 0 { "Ctrl + " } else { "" },
+                    if self.c.Mods & 1 != 0 { "Alt + " } else { "" },
+                    if self.c.Mods & 4 != 0 { "Shift + " } else { "" },
+                    win::key_name(self.c.Vk)
+                )
+            };
+            if btn(ui, rect(30., 720., 188., 34.), &hot, self.capture) {
+                self.capture = !self.capture;
+                self.notice.clear()
+            }
+            let hint = if self.capture {
+                tr(
+                    "Ctrl, Alt или Shift + клавиша либо F1–F24   ·   Esc — отмена",
+                    "Ctrl, Alt or Shift + key or F1–F24   ·   Esc to cancel",
+                )
+            } else if self.hot == 0 && self.tried {
+                tr(
+                    "Сочетание занято. Выберите другое.",
+                    "Shortcut unavailable. Choose another.",
+                )
+            } else {
+                tr(
+                    "Скрыть / показать прицел   ·   Нажмите для замены",
+                    "Toggle crosshair   ·   Click the shortcut to change it",
+                )
+            };
+            text(ui, 232., 737., hint, 13., MUTED);
+            if self.tab == 0
+                && btn(
+                    ui,
+                    rect(808., 720., 182., 34.),
+                    tr("Сбросить настройки", "Reset settings"),
+                    false,
+                )
+            {
+                self.c.apply(Config::default());
+                self.page = 0
+            }
         }
         if !self.notice.is_empty() {
             text(ui, 32., 777., &self.notice, 14., MINT);
@@ -754,6 +760,7 @@ impl App {
                         self.c.apply(style);
                         self.page = 0;
                         self.canvas = Canvas::default();
+                        self.studio = Default::default();
                         self.photo = None;
                         self.go(0);
                         self.notice = format!(
@@ -921,6 +928,7 @@ impl App {
                 self.c.apply(items[i].Style.clone());
                 self.page = 0;
                 self.canvas = Canvas::default();
+                self.studio = Default::default();
                 self.photo = None;
                 self.go(0);
                 return;
@@ -1063,35 +1071,78 @@ mod tests {
         frame(&mut app, vec![], "advanced");
         click!(877., 175.);
         assert_eq!(app.c.Mode, 4);
+        assert!(app.c.Layers[0].design.is_some());
+        frame(&mut app, vec![], "design");
+        let mut drag = |app: &mut App, p: Pos2, q: Pos2| {
+            frame(app, vec![Event::PointerMoved(p)], "");
+            frame(
+                app,
+                vec![Event::PointerButton {
+                    pos: p,
+                    pressed: true,
+                    button: PointerButton::Primary,
+                    modifiers: Default::default(),
+                }],
+                "",
+            );
+            frame(app, vec![Event::PointerMoved(q)], "");
+            frame(
+                app,
+                vec![Event::PointerButton {
+                    pos: q,
+                    pressed: false,
+                    button: PointerButton::Primary,
+                    modifiers: Default::default(),
+                }],
+                "",
+            );
+        };
+        drag(&mut app, pos2(486., 454.), pos2(502., 446.));
+        assert_eq!((app.c.Layers[0].x, app.c.Layers[0].y), (2, -1));
+        let side = app.c.Layers[0].size;
+        let corner = pos2(502., 446.) + Vec2::splat(side as f32 * 4.);
+        drag(&mut app, corner, corner + Vec2::splat(16.));
+        assert_eq!(app.c.Layers[0].size, side + 4);
+        app.c.Layers[0].x = 0;
+        app.c.Layers[0].y = 0;
+        click!(916., 235.);
+        assert_eq!(app.c.Active, 1);
         click!(620., 445.);
         click!(692., 501.);
-        let before = app.c.Layers[0].png.clone();
+        let before = app.c.Layers[1].png.clone();
         let img = decode(&before).unwrap();
         assert_eq!(img.pixels().filter(|v| v[3] > 0).count(), 2);
         frame(&mut app, vec![], "draw");
-        click!(542., 218.);
-        assert_eq!(app.c.Layers.len(), 2);
-        click!(628., 461.);
-        assert_eq!(app.c.Layers[0].png, before);
+        click!(791., 610.);
         assert_ne!(app.c.Layers[1].png, before);
-        click!(371., 440.);
-        assert!(!app.c.Layers[1].visible);
-        click!(176., 484.);
-        assert_eq!(app.c.Active, 0);
-        click!(181., 400.);
-        assert_eq!(app.c.Active, 1);
+        click!(860., 610.);
         assert_eq!(app.c.Layers[1].png, before);
-        click!(263., 400.);
+        click!(189., 265.);
+        assert!(!app.c.Layers[1].visible);
+        click!(89., 308.);
         assert_eq!(app.c.Active, 0);
-        click!(871., 217.);
-        assert_eq!(app.c.Layers.len(), 3);
+        click!(73., 466.);
+        assert_eq!(app.c.Active, 1);
+        assert_eq!(app.c.Layers[0].png, before);
+        click!(167., 465.);
+        assert_eq!(app.c.Active, 0);
+        click!(377., 732.);
+        assert_eq!(app.c.Layers[2].design.as_ref().unwrap().kind, 1);
+        click!(865., 700.);
+        assert_eq!(app.c.Layers[2].design.as_ref().unwrap().kind, 2);
         frame(&mut app, vec![], "stack");
+        click!(931., 698.);
+        assert_eq!(app.c.Layers[2].design.as_ref().unwrap().kind, 3);
+        let mut check = app.c.Layers[2].clone();
+        check.design.as_mut().unwrap().blur = 4;
+        check.rebuild();
+        assert_ne!(check.png, app.c.Layers[2].png);
+        assert!(decode(&check.png).unwrap().pixels().any(|p| p[3] > 0));
         click!(527., 175.);
         assert_eq!(app.c.Mode, 0);
         click!(881., 175.);
         assert_eq!(app.c.Layers.len(), 3);
         assert_eq!(app.c.Active, 2);
-
         click!(505., 40.);
         assert_eq!(app.tab, 4);
         click!(782., 452.);
@@ -1107,11 +1158,11 @@ mod tests {
         let saved = App::from_dir(std::ptr::null_mut(), true, true, dir.clone()).unwrap();
         assert!(saved.c.English && !saved.c.Visible && !saved.choice);
         assert_eq!(saved.c.Layers, app.c.Layers);
-        assert_eq!(saved.c.Layers[0].png, before);
+        assert_eq!(saved.c.Layers[1].png, before);
         assert!(dir.join("Drawings/Mira Русский.mira").is_file());
         let (library, skipped) = Store::open(&dir).unwrap().list().unwrap();
         assert!(!skipped);
-        assert_eq!(library.Items.Entry[0].Style.Layers[0].png, before);
+        assert_eq!(library.Items.Entry[0].Style.Layers[1].png, before);
         std::fs::remove_dir_all(dir.parent().unwrap()).unwrap();
     }
 }

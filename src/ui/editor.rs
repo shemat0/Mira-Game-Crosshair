@@ -253,7 +253,9 @@ impl App {
     pub(super) fn editor(&mut self, ui: &mut Ui) {
         let en = self.c.English;
         let t = |a, b| l(en, a, b);
-        card(ui, rect(462., 136., 528., 568.));
+        if self.c.Mode < 2 {
+            card(ui, rect(462., 136., 528., 568.));
+        }
         for (n, title) in [
             t("Простой", "Simple"),
             t("Расширенный", "Advanced"),
@@ -269,7 +271,7 @@ impl App {
                 self.c.Mode.min(2) == n as i32,
             ) {
                 if n == 2 {
-                    self.c.enter_editor();
+                    self.open_studio();
                 } else {
                     self.c.Mode = n as i32;
                 }
@@ -279,6 +281,7 @@ impl App {
         if self.c.Mode >= 2 {
             self.c.enter_editor();
             self.layer_panel(ui);
+            return;
         } else {
             for (n, s) in [
                 "#5EF2BA", "#45DFFF", "#987BFF", "#FF659B", "#FF4949", "#FFCE42", "#FFFFFF",
@@ -372,33 +375,8 @@ impl App {
             );
             ScrollArea::vertical().show(&mut child, |u| section(u, c, self.page));
         }
-        let editing = self.c.Mode == 4;
-        let scene = rect(30., 136., 416., if editing { 231. } else { 344. });
-        let preview_scale = if editing {
-            let fit = (scene.height() - 18.) / (extent(&self.c) * 2.);
-            let scale = fit.min(1.) * self.c.Zoom as f32;
-            let response = ui.interact(
-                scene.shrink2(vec2(0., 47.)),
-                Id::new("move-layer"),
-                Sense::drag(),
-            );
-            if response.dragged_by(PointerButton::Primary) {
-                let layer = &mut self.c.Layers[self.c.Active];
-                let key = response.id.with("origin");
-                if response.drag_started() {
-                    ui.data_mut(|d| d.insert_temp(key, (layer.x, layer.y, scale)));
-                }
-                let (x, y, start_scale) = ui
-                    .data(|d| d.get_temp::<(i32, i32, f32)>(key))
-                    .unwrap_or((layer.x, layer.y, scale));
-                let delta = response.total_drag_delta().unwrap_or_default() / start_scale;
-                layer.x = (x + delta.x.round() as i32).clamp(-512, 512);
-                layer.y = (y + delta.y.round() as i32).clamp(-512, 512);
-            }
-            scale
-        } else {
-            self.c.Zoom as f32
-        };
+        let scene = rect(30., 136., 416., 344.);
+        let preview_scale = self.c.Zoom as f32;
         let bg = [
             Color32::from_rgb(25, 38, 47),
             Color32::from_gray(224),
@@ -410,7 +388,7 @@ impl App {
             for n in -8i32..=8 {
                 let p = scene.center() + Vec2::splat(n as f32 * 24.);
                 ui.painter().vline(p.x, scene.y_range(), stroke);
-                if n.abs() <= if editing { 4 } else { 6 } {
+                if n.abs() <= 6 {
                     ui.painter().hline(scene.x_range(), p.y, stroke);
                 }
             }
@@ -458,7 +436,7 @@ impl App {
             rect(308., scene.bottom() - 44., 50., 31.),
             DragValue::new(&mut self.c.Zoom).range(1..=8).suffix("×"),
         );
-        if !editing {
+        {
             card(ui, rect(30., 492., 416., 108.));
             text(
                 ui,

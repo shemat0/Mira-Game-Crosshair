@@ -360,3 +360,102 @@ fn compose(c: &Config, zoom: f32) -> Pixmap {
     }
     out
 }
+
+impl Layer {
+    // Store a PNG alongside the editable parameters for older Mira clients.
+    pub fn rebuild(&mut self) {
+        let Some(d) = self.design.as_mut() else {
+            return;
+        };
+        d.normalize();
+        let mut img = if d.kind == 0 {
+            let style = Config {
+                Mode: 1,
+                Lines: true,
+                Outer: false,
+                Ring: false,
+                Length: d.length,
+                Width: d.width,
+                Gap: d.gap,
+                Outline: d.outline,
+                Top: d.top,
+                Round: d.round,
+                Dot: d.dot > 0,
+                Diameter: d.dot,
+                Color: d.color.clone(),
+                DotColor: d.color.clone(),
+                InnerAlpha: 100,
+                DotAlpha: 100,
+                Alpha: 100,
+                Scale: 100.,
+                ..Config::default()
+            };
+            rgba(&render(&style, None, 1.))
+        } else {
+            let pad = d.outline * 2;
+            let (w, h) = (d.length as f32, d.width as f32);
+            let mut out = Pixmap::new((d.length + 2 * pad) as _, (d.width + 2 * pad) as _).unwrap();
+            let a = pad as f32;
+            let r = Rect::from_xywh(a, a, w, h).unwrap();
+            let mut path = PathBuilder::new();
+            match d.kind {
+                1 => path.push_rect(r),
+                2 => path.push_oval(r),
+                _ => {
+                    path.move_to(a + w / 2., a);
+                    path.line_to(a + w, a + h);
+                    path.line_to(a, a + h);
+                    path.close();
+                }
+            }
+            if let Some(path) = path.finish() {
+                if d.outline > 0 {
+                    out.stroke_path(
+                        &path,
+                        &paint("#000000", 100),
+                        &Stroke {
+                            width: 2. * d.outline as f32,
+                            line_join: LineJoin::Round,
+                            ..Default::default()
+                        },
+                        Transform::identity(),
+                        None,
+                    );
+                }
+                out.fill_path(
+                    &path,
+                    &paint(&d.color, 100),
+                    FillRule::Winding,
+                    Transform::identity(),
+                    None,
+                );
+            }
+            rgba(&out)
+        };
+        if d.blur > 0 {
+            let pad = 2 * d.blur as u32;
+            let mut padded = image::RgbaImage::new(img.width() + 2 * pad, img.height() + 2 * pad);
+            image::imageops::replace(&mut padded, &img, pad as i64, pad as i64);
+            for p in padded.pixels_mut() {
+                for i in 0..3 {
+                    p[i] = (p[i] as u16 * p[3] as u16 / 255) as u8;
+                }
+            }
+            img = image::imageops::fast_blur(&padded, d.blur as f32 * 0.65);
+            for p in img.pixels_mut() {
+                if p[3] > 0 {
+                    for i in 0..3 {
+                        p[i] = (p[i] as u16 * 255 / p[3] as u16).min(255) as u8;
+                    }
+                }
+            }
+        }
+        let base = self.canvas.Width.max(self.canvas.Height).max(1);
+        self.canvas.Width = img.width() as i32;
+        self.canvas.Height = img.height() as i32;
+        let side = self.canvas.Width.max(self.canvas.Height);
+        self.canvas.Huge = side > 256;
+        self.size = ((self.size as f32 * side as f32 / base as f32).round() as i32).clamp(1, 1024);
+        self.png = encode(&img);
+    }
+}

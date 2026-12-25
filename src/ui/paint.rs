@@ -3,7 +3,8 @@ use super::*;
 pub(super) struct Canvas {
     pub image: Option<RgbaImage>,
     pub texture: Option<TextureHandle>,
-    pub undo: Vec<(String, i32, i32)>,
+    undo: Vec<(String, i32, i32)>,
+    redo: Vec<(String, i32, i32)>,
     erase: bool,
     mirror: bool,
     brush: i32,
@@ -11,6 +12,8 @@ pub(super) struct Canvas {
     stroke: Option<(Pos2, i32, i32, bool)>,
     prefs: Option<CanvasPrefs>,
     stretch: bool,
+    solo: bool,
+    guide: Option<(Config, TextureHandle)>,
 }
 impl Canvas {
     pub fn release(&mut self, c: &mut Config) {
@@ -19,6 +22,7 @@ impl Canvas {
         }
         self.texture = None;
         self.image = None;
+        self.guide = None;
     }
     pub fn ensure(&mut self, c: &Config) {
         if self.image.is_none() {
@@ -29,6 +33,7 @@ impl Canvas {
         }
     }
     fn remember(&mut self, c: &Config) {
+        self.redo.clear();
         let mut sum = c.Drawing.len();
         let keep = self
             .undo
@@ -214,12 +219,27 @@ impl Canvas {
             self.prefs = Some(p)
         }
     }
+    pub(super) fn reference(&mut self, ui: &Ui, c: &Config) {
+        if c.Layers.len() < 2 {
+            self.guide = None;
+            return;
+        }
+        let mut others = c.clone();
+        let active = &mut others.Layers[c.Active];
+        active.png.clear();
+        active.visible = false;
+        if self.guide.as_ref().is_some_and(|(prev, _)| prev == &others) {
+            return;
+        }
+        let tex = texture(ui, &render(&others, None, 1.));
+        self.guide = Some((others, tex));
+    }
     pub fn ui(&mut self, ui: &mut Ui, c: &mut Config) {
         self.ensure(c);
         let en = c.English;
         let t = |a, b| l(en, a, b);
         self.brush = self.brush.max(1);
-        let view = rect(497., 328., 272., 272.);
+        let view = super::layers::board();
         let paint = ui.painter_at(view);
         let (w, h) = self.image.as_ref().unwrap().dimensions();
         c.Canvas.Width = w as i32;
@@ -244,8 +264,8 @@ impl Canvas {
             [Color32::from_rgb(39, 47, 59), BG, WHITE, Color32::GRAY][bg as usize],
         );
         if bg == 0 {
-            for x in 0..14 {
-                for y in 0..14 {
+            for x in 0..26 {
+                for y in 0..26 {
                     if (x + y) % 2 == 0 {
                         paint.rect_filled(
                             rect(
@@ -260,6 +280,30 @@ impl Canvas {
                         );
                     }
                 }
+            }
+        }
+        if let Some((others, tex)) = &self.guide {
+            if btn(
+                ui,
+                rect(764., 681., 206., 25.),
+                t("Другие слои", "Other layers"),
+                !self.solo,
+            ) {
+                self.solo = !self.solo;
+            }
+            if !self.solo {
+                let layer = &others.Layers[others.Active];
+                let k = size.max_elem() / layer.size as f32;
+                let rot = egui::emath::Rot2::from_angle(-(layer.angle as f32).to_radians());
+                let origin = board.center() - rot * vec2(layer.x as f32, layer.y as f32) * k;
+                let mut mesh = Mesh::with_texture(tex.id());
+                mesh.add_rect_with_uv(
+                    Rect::from_center_size(origin, tex.size_vec2() * k),
+                    rect(0., 0., 1., 1.),
+                    Color32::from_white_alpha(120),
+                );
+                mesh.rotate(rot, origin);
+                ui.painter_at(area).add(Shape::mesh(mesh));
             }
         }
         if self.prefs.is_none() {
@@ -297,7 +341,7 @@ impl Canvas {
                 TextureOptions::NEAREST,
             )
         });
-        paint.image(tex.id(), board, rect(0., 0., 1., 1.), WHITE);
+        paint.image(tex.id(), board, rect(0., 0., 1., 1.), Color32::WHITE);
         if c.Canvas.Grid && cell >= 4. {
             let col = if bg == 2 {
                 Color32::from_black_alpha(65)
@@ -326,7 +370,8 @@ impl Canvas {
             t("Кисть", "Brush"),
             t("Ластик", "Eraser"),
             t("Симметрия X/Y", "X/Y symmetry"),
-            t("Отменить", "Undo"),
+            t("Назад", "Undo"),
+            t("Вперёд", "Redo"),
             t("Очистить", "Clear"),
         ]
         .iter()
@@ -334,16 +379,30 @@ impl Canvas {
         {
             if btn(
                 ui,
-                rect(788., 328. + 39. * i as f32, 167., 33.),
+                match i {
+                    0 | 1 => rect(764. + 106. * i as f32, 461., 100., 33.),
+                    2 => rect(764., 504., 206., 33.),
+                    _ => rect(762. + 71. * (i - 3) as f32, 594., 67., 33.),
+                },
                 s,
-                [!self.erase, self.erase, self.mirror, false, false][i],
+                [!self.erase, self.erase, self.mirror, false, false, false][i],
             ) {
                 match i {
                     0 => self.erase = false,
                     1 => self.erase = true,
                     2 => self.mirror = !self.mirror,
-                    3 => {
-                        if let Some((png, w, h)) = self.undo.pop() {
+                    3 | 4 => {
+                        let (from, to) = if i == 3 {
+                            (&mut self.undo, &mut self.redo)
+                        } else {
+                            (&mut self.redo, &mut self.undo)
+                        };
+                        if let Some((png, w, h)) = from.pop() {
+                            to.push((
+                                std::mem::take(&mut c.Drawing),
+                                c.Canvas.Width,
+                                c.Canvas.Height,
+                            ));
                             c.Drawing = png;
                             c.Canvas.Width = w;
                             c.Canvas.Height = h;
@@ -362,18 +421,14 @@ impl Canvas {
                 }
             }
         }
-        text(ui, 790., 542., t("Кисть", "Brush"), 14., WHITE);
+        text(ui, 764., 562., t("Кисть", "Brush"), 14., WHITE);
         ui.place(
-            rect(880., 528., 72., 28.),
+            rect(872., 548., 98., 28.),
             DragValue::new(&mut self.brush).range(1..=64).suffix(" px"),
-        );
-        ui.place(
-            rect(788., 561., 165., 26.),
-            Slider::new(&mut self.brush, 1..=64).show_value(false),
         );
         if btn(
             ui,
-            rect(481., 614., 177., 33.),
+            rect(764., 641., 206., 33.),
             &format!("{}  {w} × {h}  ⚙", t("Холст", "Canvas")),
             true,
         ) {
@@ -384,7 +439,7 @@ impl Canvas {
             if *n <= max
                 && btn(
                     ui,
-                    rect(664. + 40. * i as f32, 614., 37., 33.),
+                    rect(292. + 49. * i as f32, 718., 44., 33.),
                     &format!("{n}×"),
                     c.Canvas.Zoom == *n,
                 )
@@ -394,21 +449,10 @@ impl Canvas {
             }
         }
         ui.place(
-            rect(910., 614., 57., 32.),
+            rect(607., 718., 75., 32.),
             DragValue::new(&mut c.Canvas.Zoom)
                 .range(1..=max)
                 .suffix("×"),
-        );
-        text(
-            ui,
-            493.,
-            672.,
-            t(
-                "Масштаб холста   ·   Правая кнопка мыши — перемещение",
-                "Canvas zoom   ·   Hold the right mouse button to pan",
-            ),
-            13.,
-            MUTED,
         );
         self.settings(ui, c);
     }

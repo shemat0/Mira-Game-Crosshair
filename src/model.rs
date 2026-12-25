@@ -29,7 +29,34 @@ impl Default for CanvasPrefs {
 }
 pub const MAX_LAYERS: usize = 16;
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct Design {
+    pub kind: i32,
+    pub color: String,
+    pub length: i32,
+    pub width: i32,
+    pub gap: i32,
+    pub outline: i32,
+    pub dot: i32,
+    pub blur: i32,
+    pub round: bool,
+    pub top: bool,
+}
+impl Design {
+    pub fn normalize(&mut self) {
+        self.kind = self.kind.clamp(0, 3);
+        self.length = self.length.clamp(1, 128);
+        self.width = self.width.clamp(1, 128);
+        self.gap = self.gap.clamp(0, 64);
+        self.outline = self.outline.clamp(0, 8);
+        self.blur = self.blur.clamp(0, 12);
+        self.dot = self.dot.clamp(0, 48);
+        self.color = crate::render::hex(crate::render::rgb(&self.color));
+    }
+}
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Layer {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub design: Option<Design>,
     pub name: String,
     pub png: String,
     pub canvas: CanvasPrefs,
@@ -44,6 +71,7 @@ impl Layer {
     pub fn blank(name: String) -> Self {
         Self {
             name,
+            design: None,
             png: String::new(),
             canvas: CanvasPrefs::default(),
             x: 0,
@@ -64,6 +92,9 @@ impl Layer {
         layer
     }
     pub fn normalize(&mut self) {
+        if let Some(d) = &mut self.design {
+            d.normalize();
+        }
         self.x = self.x.clamp(-512, 512);
         self.y = self.y.clamp(-512, 512);
         self.size = self.size.clamp(1, 1024);

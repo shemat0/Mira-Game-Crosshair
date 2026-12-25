@@ -1,4 +1,4 @@
-# Crosshair Mira 0.3.0-beta.7
+# Crosshair Mira 0.3.0-beta.8
 
 **English** · [Русский](README.ru.md)
 
@@ -33,7 +33,9 @@ Click the gear at the top center of the editor. Choose English or Russian to swi
 
 - **Simple** offers six quick shapes plus controls for lines, a center dot and a ring.
 - **Advanced** gives inner and outer lines separate lengths, thicknesses, gaps, angles and opacity. Enable separate horizontal and vertical lengths to adjust each axis. Scroll down for more controls.
-- **Editor** combines up to 16 layers. Add drawings, images or a raster copy of the last Simple or Advanced crosshair. Rename, hide, duplicate and reorder layers. Drag the selected layer in the preview or enter X/Y, size, rotation and opacity.
+- **Editor** combines up to 16 layers. Select a layer on the left. In **Design**, drag to move it or pull a corner to resize it. Use the wheel to zoom, right-drag to pan and **Fit** to restore the full view.
+
+The toolbar adds editable crosshairs, rectangles, ellipses and triangles. Their properties remain editable after saving. **Snapshot** adds a raster copy of the last Simple or Advanced crosshair. **Paint** opens the selected drawing or image, or adds a new layer above the stack when a geometric layer is selected. **Other layers** shows transparent guides. Undo and redo apply to pixel edits until you switch layers.
 
 **Draw** opens a transparent 65 × 65 canvas. Click **Canvas** to change its dimensions, background, grid or center guides. Each side can be 8–256 pixels, or up to 1024 with **Large canvas** enabled. Keep the drawing centered or scale it to fit. **Undo** also reverses a resize. Zoom up to 8× or 32× on a large canvas. Hold the right mouse button to pan.
 **Image** accepts PNG, JPEG, BMP and the first frame of a GIF, up to 20 MB and 32 megapixels. The app stores a copy up to 1024 pixels on its longest side. Use PNG for transparency.
@@ -76,5 +78,5 @@ To regenerate the bundled widget, run `.\gamebar\build.ps1` with MSVC x64 and Wi
 
 ### SHA-256
 
-- Crosshair Mira.exe  `d8f5a0eee69ec82b90b290f4089ec717a6c90d0049bf9a43e8fc2c7b72160827`
-- CrosshairMira-Setup.msi  `3f1d3eba87d5cc0653a45fbc52cb94a036fa66b4dc8c2700b7ad46d1d46be923`
+- Crosshair Mira.exe  `37cbd8279ddf68757a761f8f887d3fa52e7c70478e667311884a229d577ea135`
+- CrosshairMira-Setup.msi  `aa8592c2158b9c19945c8177916c10d9d7eceec484d2868a3eaf49d27e1ccdff`
