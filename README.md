@@ -1,4 +1,4 @@
-# Crosshair Mira 0.3.0-beta.9
+# Crosshair Mira 0.3.0-beta.10
 
 **English** · [Русский](README.ru.md)
 
@@ -35,11 +35,19 @@ Click the gear at the top center of the editor. Choose English or Russian to swi
 - **Advanced** gives inner and outer lines separate lengths, thicknesses, gaps, angles and opacity. Enable separate horizontal and vertical lengths to adjust each axis. Scroll down for more controls.
 - **Editor** combines up to 16 layers. Select a layer on the left. In **Design**, drag to move it or pull a corner to resize it. Use the wheel to zoom, right-drag to pan and **Fit** to restore the full view.
 
+### Interface scale and history
+
+The interface defaults to 75% of its previous size. Adjust it from 50% to 100% in Settings, with Ctrl + mouse wheel or Ctrl + plus / minus. Ctrl + 0 restores 75%. Mira remembers your preference. Interface scale has no effect on crosshair size.
+
+Open **History** and click a step to restore it. Ctrl + Z undoes an edit. Ctrl + Shift + Z or Ctrl + Y redoes it. Delete removes the selected layer. When editing text or numbers, the keys work inside the field. History keeps up to 100 changes per session, fewer for large images. A new edit after undo replaces the later steps.
+
+### Gallery
+
 The main window opens maximized after language selection. Automatic startup with Windows still opens minimized.
 
 In **Editor → Design**, click **Sight** below the canvas. Scroll through 36 templates and choose a preview or **Random**. Mira adds an editable layer. Adjust color, gap, thickness and other properties on the right.
 
-The toolbar adds editable crosshairs, rectangles, ellipses and triangles. Their properties remain editable after saving. **Snapshot** adds a raster copy of the last Simple or Advanced crosshair. **Paint** opens the selected drawing or image, or adds a new layer above the stack when a geometric layer is selected. **Other layers** shows transparent guides. Undo and redo apply to pixel edits until you switch layers.
+The toolbar adds editable crosshairs, rectangles, ellipses and triangles. Their properties remain editable after saving. **Snapshot** adds a raster copy of the last Simple or Advanced crosshair. **Paint** opens the selected drawing or image, or adds a new layer above the stack when a geometric layer is selected. **Other layers** shows transparent guides.
 
 **Draw** opens a transparent 65 × 65 canvas. Click **Canvas** to change its dimensions, background, grid or center guides. Each side can be 8–256 pixels, or up to 1024 with **Large canvas** enabled. Keep the drawing centered or scale it to fit. **Undo** also reverses a resize. Zoom up to 8× or 32× on a large canvas. Hold the right mouse button to pan.
 **Image** accepts PNG, JPEG, BMP and the first frame of a GIF, up to 20 MB and 32 megapixels. The app stores a copy up to 1024 pixels on its longest side. Use PNG for transparency.
@@ -82,5 +90,5 @@ To regenerate the bundled widget, run `.\gamebar\build.ps1` with MSVC x64 and Wi
 
 ### SHA-256
 
-- Crosshair Mira.exe  `0c573036a6d88883a7dbb4940693c91e4b7542f0973c42d87232f04b428e66be`
-- CrosshairMira-Setup.msi  `4f57f1c374051db9a08a76436a5133a998cfa9b17af58f0db90d918c50bf5331`
+- Crosshair Mira.exe  `7f649fd5cbf98bd2106f77f1680513b61b39e3bbc99a8e728e3168c1e4f00f7d`
+- CrosshairMira-Setup.msi  `0313575d65e42b1132aa33fdd4111f7311e2692478dedea7326b0fc1d2cd5c76`

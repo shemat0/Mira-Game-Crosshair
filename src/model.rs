@@ -148,6 +148,7 @@ pub struct Config {
     pub Color: String,
     pub Mode: i32,
     pub BaseMode: i32,
+    pub UiZoom: i32,
     pub X: i32,
     pub Y: i32,
     pub Vertical: i32,
@@ -210,6 +211,7 @@ impl Default for Config {
             Color: "#5EF2BA".into(),
             Mode: Default::default(),
             BaseMode: 0,
+            UiZoom: 75,
             X: Default::default(),
             Y: Default::default(),
             Vertical: 10,
@@ -347,6 +349,7 @@ pub fn preset(n: usize) -> Config {
 }
 impl Config {
     pub fn normalize(&mut self) {
+        self.UiZoom = self.UiZoom.clamp(50, 100);
         self.Mode = self.Mode.clamp(0, 4);
         self.Layers.truncate(MAX_LAYERS);
         for layer in &mut self.Layers {
@@ -445,6 +448,7 @@ impl Config {
             a.Layers = std::mem::take(&mut self.Layers);
             a.Active = self.Active;
         }
+        a.UiZoom = self.UiZoom;
         a.Monitor = self.Monitor;
         a.X = self.X;
         a.Y = self.Y;

@@ -317,6 +317,7 @@ fn key(v: usize) -> Option<Key> {
         40 => Key::ArrowDown,
         46 => Key::Delete,
         65 => Key::A,
+        89 => Key::Y,
         90 => Key::Z,
         _ => return None,
     })
@@ -431,9 +432,16 @@ pub fn start(auto: bool, hidden: bool) {
                 } else {
                     (1020., 804.)
                 };
-                scale = (width as f32 / base_w)
-                    .min(height as f32 / base_h)
-                    .max(0.01);
+                let zoom = if app.choice { 100 } else { app.c.UiZoom };
+                let old_scale = scale;
+                scale = zoom as f32 / 100.
+                    * (width as f32 / base_w)
+                        .min(height as f32 / base_h)
+                        .max(0.01);
+                if scale != old_scale {
+                    mouse = pos2(mouse.x * old_scale / scale, mouse.y * old_scale / scale);
+                    events.push(Event::PointerMoved(mouse));
+                }
                 if size != (width, height) {
                     size = (width, height);
                     pixels.resize((width * height) as usize, [0u8; 4]);
@@ -461,6 +469,9 @@ pub fn start(auto: bool, hidden: bool) {
                     .native_pixels_per_point = Some(scale);
                 let choice = app.choice;
                 let out = ctx.run_ui(input, |ui| app.show(ui));
+                if !choice && zoom != app.c.UiZoom {
+                    PostMessageW(h, WM_APP + 2, 0, 0);
+                }
                 if choice && !app.choice {
                     if IsZoomed(h) == 0 {
                         resize(h, false);
@@ -693,6 +704,27 @@ pub fn start(auto: bool, hidden: bool) {
                         }
                         continue;
                     }
+                    WM_MOUSEWHEEL if !app.choice && !app.capture && (mods.ctrl || v & 8 != 0) => {
+                        let delta = (v >> 16) as i16;
+                        if delta != 0 {
+                            app.zoom_by(5 * delta.signum() as i32);
+                        }
+                        continue;
+                    }
+                    WM_KEYDOWN
+                        if !app.choice
+                            && !app.capture
+                            && mods.ctrl
+                            && !mods.alt
+                            && matches!(v, 0xBB | 0xBD | 0x6B | 0x6D | 0x30 | 0x60) =>
+                    {
+                        app.zoom_by(match v {
+                            0xBB | 0x6B => 5,
+                            0xBD | 0x6D => -5,
+                            _ => 0,
+                        });
+                        continue;
+                    }
                     WM_MOUSEWHEEL => {
                         events.push(Event::MouseWheel {
                             unit: egui::MouseWheelUnit::Point,
@@ -712,7 +744,7 @@ pub fn start(auto: bool, hidden: bool) {
                                 key,
                                 physical_key: None,
                                 pressed: id == WM_KEYDOWN,
-                                repeat: false,
+                                repeat: (l & (1 << 30)) != 0,
                                 modifiers: mods,
                             });
                         }

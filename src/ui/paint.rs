@@ -3,14 +3,13 @@ use super::*;
 pub(super) struct Canvas {
     pub image: Option<RgbaImage>,
     pub texture: Option<TextureHandle>,
-    undo: Vec<(String, i32, i32)>,
-    redo: Vec<(String, i32, i32)>,
+    pub(super) navigate: i8,
     erase: bool,
     mirror: bool,
     brush: i32,
     pan: Vec2,
     stroke: Option<(Pos2, i32, i32, bool)>,
-    prefs: Option<CanvasPrefs>,
+    pub(super) prefs: Option<CanvasPrefs>,
     stretch: bool,
     solo: bool,
     guide: Option<(Config, TextureHandle)>,
@@ -32,22 +31,12 @@ impl Canvas {
                 }))
         }
     }
-    fn remember(&mut self, c: &Config) {
-        self.redo.clear();
-        let mut sum = c.Drawing.len();
-        let keep = self
-            .undo
-            .iter()
-            .rev()
-            .take(99)
-            .take_while(|v| {
-                sum += v.0.len();
-                sum < 32_000_000
-            })
-            .count();
-        self.undo.drain(..self.undo.len() - keep);
-        self.undo
-            .push((c.Drawing.clone(), c.Canvas.Width, c.Canvas.Height));
+    pub(super) fn reload(&mut self) {
+        self.stroke = None;
+        self.image = None;
+        self.texture = None;
+        self.guide = None;
+        self.prefs = None;
     }
     fn commit(&mut self, c: &mut Config) {
         c.Drawing = encode(self.image.as_ref().unwrap());
@@ -80,7 +69,6 @@ impl Canvas {
         let [r, g, b] = rgb(&c.Color);
         let ink = image::Rgba(if self.erase { [0; 4] } else { [r, g, b, 255] });
         if first {
-            self.remember(c);
             self.stroke = Some((pos, x, y, false));
             self.dot(x, y, ink)
         } else if let Some((origin, a, b, started)) = self.stroke {
@@ -103,7 +91,6 @@ impl Canvas {
     fn resize(&mut self, c: &mut Config, prefs: CanvasPrefs) {
         let (w, h) = (prefs.Width as u32, prefs.Height as u32);
         if (w, h) != self.image.as_ref().unwrap().dimensions() {
-            self.remember(c);
             let src = self.image.as_ref().unwrap();
             let im = if self.stretch {
                 image::imageops::resize(src, w, h, image::imageops::FilterType::Nearest)
@@ -241,11 +228,12 @@ impl Canvas {
         self.brush = self.brush.max(1);
         let view = super::layers::board(ui);
         let dx = super::layers::extra(ui);
+        let dy = super::layers::vertical(ui);
         let paint = ui.painter_at(view);
         let (w, h) = self.image.as_ref().unwrap().dimensions();
         c.Canvas.Width = w as i32;
         c.Canvas.Height = h as i32;
-        let cell = view.height() * c.Canvas.Zoom as f32 / w.max(h) as f32;
+        let cell = view.width().min(view.height()) * c.Canvas.Zoom as f32 / w.max(h) as f32;
         let size = vec2(w as f32, h as f32) * cell;
         let resp = ui
             .interact(view, Id::new("paint"), Sense::click_and_drag())
@@ -266,7 +254,7 @@ impl Canvas {
         );
         if bg == 0 {
             for x in 0..(area.width() / 20.).ceil() as i32 {
-                for y in 0..26 {
+                for y in 0..(area.height() / 20.).ceil() as i32 {
                     if (x + y) % 2 == 0 {
                         paint.rect_filled(
                             rect(
@@ -392,30 +380,9 @@ impl Canvas {
                     0 => self.erase = false,
                     1 => self.erase = true,
                     2 => self.mirror = !self.mirror,
-                    3 | 4 => {
-                        let (from, to) = if i == 3 {
-                            (&mut self.undo, &mut self.redo)
-                        } else {
-                            (&mut self.redo, &mut self.undo)
-                        };
-                        if let Some((png, w, h)) = from.pop() {
-                            to.push((
-                                std::mem::take(&mut c.Drawing),
-                                c.Canvas.Width,
-                                c.Canvas.Height,
-                            ));
-                            c.Drawing = png;
-                            c.Canvas.Width = w;
-                            c.Canvas.Height = h;
-                            c.Canvas.Huge |= w.max(h) > 256;
-                            self.texture = None;
-                            self.image = None;
-                            self.pan = Vec2::ZERO;
-                            self.ensure(c);
-                        }
-                    }
+                    3 => self.navigate = -1,
+                    4 => self.navigate = 1,
                     _ => {
-                        self.remember(c);
                         self.image.as_mut().unwrap().fill(0);
                         self.commit(c)
                     }
@@ -440,7 +407,7 @@ impl Canvas {
             if *n <= max
                 && btn(
                     ui,
-                    rect(292. + dx / 2. + 49. * i as f32, 718., 44., 33.),
+                    rect(292. + dx / 2. + 49. * i as f32, 718. + dy, 44., 33.),
                     &format!("{n}×"),
                     c.Canvas.Zoom == *n,
                 )
@@ -450,7 +417,7 @@ impl Canvas {
             }
         }
         ui.place(
-            rect(607. + dx / 2., 718., 75., 32.),
+            rect(607. + dx / 2., 718. + dy, 75., 32.),
             DragValue::new(&mut c.Canvas.Zoom)
                 .range(1..=max)
                 .suffix("×"),

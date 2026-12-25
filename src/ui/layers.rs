@@ -1,19 +1,22 @@
 use super::*;
 #[derive(Default)]
 pub(super) struct Studio {
-    paint: bool,
+    pub(super) paint: bool,
     zoom: f32,
     pan: Vec2,
     pub(super) thumbs: Vec<(String, Option<TextureHandle>)>,
-    scroll: bool,
-    gallery: bool,
+    pub(super) scroll: bool,
+    pub(super) gallery: bool,
     samples: Vec<TextureHandle>,
 }
 pub(super) fn extra(ui: &Ui) -> f32 {
     (ui.ctx().content_rect().width() - 1020.).max(0.)
 }
+pub(super) fn vertical(ui: &Ui) -> f32 {
+    (ui.ctx().content_rect().height() - 804.).max(0.)
+}
 pub(super) fn board(ui: &Ui) -> Rect {
-    rect(234., 202., 504. + extra(ui), 504.)
+    rect(234., 202., 504. + extra(ui), 504. + vertical(ui))
 }
 fn field(
     ui: &mut Ui,
@@ -78,6 +81,16 @@ impl App {
         l.png = tmp.Drawing;
         l.canvas = tmp.Canvas;
     }
+    pub(super) fn delete_layer(&mut self) {
+        let i = self.c.Active;
+        self.c.Layers.remove(i);
+        if self.c.Layers.is_empty() {
+            self.c
+                .Layers
+                .push(Layer::blank(l(self.c.English, "Рисунок", "Drawing").into()));
+        }
+        self.select_layer(i.saturating_sub(1));
+    }
     fn select_layer(&mut self, i: usize) {
         self.c.Active = i;
         self.studio.paint = self.c.Layers[i].design.is_none() && self.c.Layers[i].png.is_empty();
@@ -103,9 +116,10 @@ impl App {
             Stroke::new(1.0f32, Color32::from_rgb(59, 67, 78));
         ui.visuals_mut().widgets.inactive.bg_fill = TILE;
         let dx = extra(ui);
+        let dy = vertical(ui);
         let len = self.c.Layers.len();
         let i = self.c.Active;
-        card(ui, rect(30., 202., 194., 555.));
+        card(ui, rect(30., 202., 194., 555. + dy));
         card(ui, rect(748. + dx, 202., 242., 555.));
         text(
             ui,
@@ -164,7 +178,7 @@ impl App {
                 ui,
                 rect(
                     42. + (n % 2) as f32 * 87.,
-                    451. + (n / 2) as f32 * 36.,
+                    451. + dy + (n / 2) as f32 * 36.,
                     82.,
                     30.,
                 ),
@@ -186,15 +200,7 @@ impl App {
                             format!("{} +", layer.name.chars().take(24).collect::<String>());
                         self.add_layer(layer);
                     }
-                    3 if confirm => {
-                        self.c.Layers.remove(i);
-                        if self.c.Layers.is_empty() {
-                            self.c
-                                .Layers
-                                .push(Layer::blank(t("Рисунок", "Drawing").into()));
-                        }
-                        self.select_layer(i.saturating_sub(1));
-                    }
+                    3 if confirm => self.delete_layer(),
                     3 => self.remove_layer = Some(i),
                     _ => {}
                 }
@@ -202,7 +208,7 @@ impl App {
         }
         let mut panel = ui.new_child(
             UiBuilder::new()
-                .max_rect(rect(41., 246., 177., 194.))
+                .max_rect(rect(41., 246., 177., 194. + dy))
                 .id_salt("layer-list"),
         );
         self.studio.thumbs.resize_with(len, Default::default);
@@ -273,7 +279,7 @@ impl App {
         }
         if btn(
             ui,
-            rect(42., 535., 169., 33.),
+            rect(42., 535. + dy, 169., 33.),
             t("+ Рисунок", "+ Drawing"),
             false,
         ) {
@@ -290,7 +296,7 @@ impl App {
         }
         if btn(
             ui,
-            rect(42., 574., 169., 33.),
+            rect(42., 574. + dy, 169., 33.),
             t("+ Картинка", "+ Image"),
             false,
         ) && let Some(path) = win::pick(self.hwnd)
@@ -305,7 +311,7 @@ impl App {
         }
         if btn(
             ui,
-            rect(42., 613., 169., 33.),
+            rect(42., 613. + dy, 169., 33.),
             t("+ Копия прицела", "+ Snapshot"),
             false,
         ) {
@@ -374,7 +380,7 @@ impl App {
         if self.studio.paint && !param {
             self.edit_pixels(Some(ui));
             color(ui, 711., &mut self.c.Color);
-            text(ui, 245. + dx / 2., 735., t("Зум", "Zoom"), 13., MUTED);
+            text(ui, 245. + dx / 2., 735. + dy, t("Зум", "Zoom"), 13., MUTED);
         } else {
             field(
                 ui,
@@ -536,7 +542,7 @@ impl App {
             self.preview = Some((self.c.clone(), texture(ui, &pix)));
         }
         let tex = &self.preview.as_ref().unwrap().1;
-        let mini = rect(42., 660., 169., 83.);
+        let mini = rect(42., 660. + dy, 169., 83.);
         ui.painter().rect_filled(mini, 7., BG);
         drawtex(ui, tex, mini, (75. / tex.size_vec2().y).min(4.));
         if !self.studio.paint || param {
@@ -783,7 +789,7 @@ impl App {
             32.
         };
         let grid = Stroke::new(1.0f32, Color32::from_rgb(28, 32, 39));
-        let span = (view.width() / spacing / 2.).ceil() as i32 + 1;
+        let span = (view.width().max(view.height()) / spacing / 2.).ceil() as i32 + 1;
         for n in -span..=span {
             let d = n as f32 * spacing;
             painter.vline(
@@ -838,7 +844,12 @@ impl App {
         .iter()
         .enumerate()
         {
-            let r = rect(234. + extra(ui) / 2. + n as f32 * 100., 718., 95., 34.);
+            let r = rect(
+                234. + extra(ui) / 2. + n as f32 * 100.,
+                718. + vertical(ui),
+                95.,
+                34.,
+            );
             let clicked = btn(ui, r, "", false);
             let p = r.center() - vec2(31., 0.);
             let stroke = Stroke::new(1.5f32, MINT);
@@ -887,7 +898,7 @@ impl App {
         }
         if btn(
             ui,
-            rect(636. + extra(ui) / 2., 718., 102., 34.),
+            rect(636. + extra(ui) / 2., 718. + vertical(ui), 102., 34.),
             t("Вписать", "Fit"),
             false,
         ) {

@@ -9,6 +9,7 @@ use image::RgbaImage;
 use std::path::PathBuf;
 use windows_sys::Win32::Foundation::HWND;
 mod editor;
+mod history;
 mod layers;
 mod paint;
 use paint::Canvas;
@@ -164,6 +165,7 @@ pub struct App {
     icons: Vec<TextureHandle>,
     thumbs: Vec<TextureHandle>,
     canvas: Canvas,
+    history: history::History,
     studio: layers::Studio,
     remove_layer: Option<usize>,
     photo: Option<RgbaImage>,
@@ -223,11 +225,19 @@ impl App {
             icons: vec![],
             thumbs: vec![],
             canvas: Canvas::default(),
+            history: Default::default(),
             studio: Default::default(),
             remove_layer: None,
             photo: None,
             saved: None,
         })
+    }
+    pub fn zoom_by(&mut self, delta: i32) {
+        self.c.UiZoom = if delta == 0 {
+            75
+        } else {
+            (self.c.UiZoom + delta).clamp(50, 100)
+        };
     }
     pub fn monitor(&self) -> Screen {
         self.screens
@@ -376,7 +386,7 @@ impl App {
         };
         let mut margin = (viewport.size() - base).max(Vec2::ZERO) * 0.5;
         if wide {
-            margin.x = 0.;
+            margin = Vec2::ZERO;
         }
         ui.ctx().set_transform_layer(
             ui.layer_id(),
@@ -560,8 +570,22 @@ impl App {
                 self.page = 0
             }
         }
+        if self.tab == 0 {
+            self.edits(ui);
+        }
         if !self.notice.is_empty() {
-            text(ui, 32., 777., &self.notice, 14., MINT);
+            text(
+                ui,
+                32.,
+                if wide {
+                    777. + layers::vertical(ui)
+                } else {
+                    777.
+                },
+                &self.notice,
+                14.,
+                MINT,
+            );
         }
         if self.position.is_some() {
             self.position_window(ui);
@@ -603,6 +627,33 @@ impl App {
             25.,
             WHITE,
         );
+        text(
+            ui,
+            512.,
+            189.,
+            tr("Масштаб интерфейса", "Interface scale"),
+            15.,
+            MUTED,
+        );
+        if btn(ui, rect(679., 172., 36., 33.), "−", false) {
+            self.zoom_by(-5);
+        }
+        let mut zoom = self.c.UiZoom;
+        if ui
+            .place(
+                rect(721., 172., 78., 33.),
+                DragValue::new(&mut zoom).range(50..=100).suffix("%"),
+            )
+            .changed()
+        {
+            self.c.UiZoom = zoom;
+        }
+        if btn(ui, rect(805., 172., 36., 33.), "+", false) {
+            self.zoom_by(5);
+        }
+        if btn(ui, rect(848., 172., 97., 33.), tr("Сброс", "Reset"), false) {
+            self.zoom_by(0);
+        }
         let rows = [
             (
                 tr("Автозапуск с Windows", "Start with Windows"),
@@ -980,6 +1031,7 @@ impl App {
 }
 fn snapshot(c: &Config) -> Config {
     let mut a = c.clone();
+    a.UiZoom = 75;
     if c.Mode != 4 {
         a.Layers.clear();
         a.Active = 0;
@@ -1037,18 +1089,20 @@ mod tests {
         let mut renderer = EguiSoftwareRender::new(ColorFieldOrder::Rgba);
         let mut data = vec![[0u8; 4]; 1020 * 804];
         let view_width = std::cell::Cell::new(1020usize);
+        let view_height = std::cell::Cell::new(804usize);
         let mut frame = |app: &mut App, events: Vec<Event>, name: &str| {
             let width = view_width.get();
-            data.resize(width * 804, [0; 4]);
+            let height = view_height.get();
+            data.resize(width * height, [0; 4]);
             let raw = RawInput {
                 events,
-                screen_rect: Some(rect(0., 0., width as f32, 804.)),
+                screen_rect: Some(rect(0., 0., width as f32, height as f32)),
                 ..Default::default()
             };
             let out = ctx.run_ui(raw, |ui| app.show(ui));
             let prim = ctx.tessellate(out.shapes, 1.);
             renderer.render(
-                &mut BufferMutRef::new(&mut data, width, 804),
+                &mut BufferMutRef::new(&mut data, width, height),
                 &prim,
                 &out.textures_delta,
                 1.,
@@ -1058,7 +1112,7 @@ mod tests {
                     format!("target/{name}.png"),
                     data.as_flattened(),
                     width as u32,
-                    804,
+                    height as u32,
                     image::ColorType::Rgba8,
                 )
                 .unwrap();
@@ -1173,11 +1227,73 @@ mod tests {
         assert_eq!(app.c.Layers.len(), 4);
         assert_eq!(app.c.Layers[3].design.as_ref().unwrap().pattern, 6);
         frame(&mut app, vec![], "added");
+        macro_rules! keypress {
+            ($key:expr,$mods:expr) => {{
+                for pressed in [true, false] {
+                    frame(
+                        &mut app,
+                        vec![Event::Key {
+                            key: $key,
+                            physical_key: None,
+                            pressed,
+                            repeat: false,
+                            modifiers: $mods,
+                        }],
+                        "",
+                    );
+                }
+            }};
+        }
+        let ctrl = Modifiers {
+            ctrl: true,
+            command: true,
+            ..Default::default()
+        };
+        let layers = app.c.Layers.clone();
+        keypress!(Key::Delete, Modifiers::NONE);
+        assert_eq!(app.c.Layers.len(), 3);
+        keypress!(Key::Z, ctrl);
+        assert_eq!(app.c.Layers, layers);
+        keypress!(
+            Key::Z,
+            Modifiers {
+                shift: true,
+                ..ctrl
+            }
+        );
+        assert_eq!(app.c.Layers.len(), 3);
+        keypress!(Key::Z, ctrl);
+        click!(1270., 280.);
+        assert!(ctx.egui_wants_keyboard_input());
+        keypress!(Key::Delete, Modifiers::NONE);
+        assert_eq!(app.c.Layers.len(), 4);
+        click!(710., 144.);
+        let renamed = app.c.Layers.clone();
+        assert_ne!(layers[3].name, renamed[3].name);
+        view_height.set(1072);
+        view_width.set(1804);
+        frame(&mut app, vec![], "compact");
+        click!(982., 45.);
+        frame(&mut app, vec![], "");
+        frame(&mut app, vec![], "history");
+        click!(360., 394.);
+        assert_eq!(app.c.Layers.len(), 2);
+        for _ in 0..8 {
+            keypress!(Key::Y, ctrl);
+        }
+        assert_eq!(app.c.Layers, renamed);
+        click!(982., 45.);
+        view_height.set(804);
+        view_width.set(1480);
+        frame(&mut app, vec![], "");
         click!(740., 40.);
         frame(&mut app, vec![], "wide-settings");
         view_width.set(1020);
         frame(&mut app, vec![], "");
         assert_eq!(app.tab, 4);
+        assert_eq!(app.c.UiZoom, 75);
+        click!(818., 187.);
+        assert_eq!(app.c.UiZoom, 80);
         click!(782., 452.);
         assert!(app.c.English);
         frame(&mut app, vec![], "settings");
@@ -1189,6 +1305,7 @@ mod tests {
         frame(&mut app, vec![], "library");
         app.save();
         let saved = App::from_dir(std::ptr::null_mut(), true, true, dir.clone()).unwrap();
+        assert_eq!(saved.c.UiZoom, 80);
         assert!(saved.c.English && !saved.c.Visible && !saved.choice);
         assert_eq!(saved.c.Layers, app.c.Layers);
         assert_eq!(saved.c.Layers[1].png, before);
