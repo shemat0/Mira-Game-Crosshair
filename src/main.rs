@@ -1,4 +1,5 @@
 #![windows_subsystem = "windows"]
+mod gamebar;
 mod import;
 mod model;
 mod presets;

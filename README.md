@@ -1,4 +1,4 @@
-# Crosshair Mira 0.3.0-beta.3
+# Crosshair Mira 0.3.0-beta.5
 
 **English** · [Русский](README.ru.md)
 
@@ -8,7 +8,16 @@ Crosshair Mira is a customizable, click-through crosshair overlay for Windows x6
 
 ## Start
 
-Download [Crosshair Mira.exe](./Crosshair%20Mira.exe) using **Download raw file**. Close any earlier version of Mira, then run the file. The app is unsigned and needs no installer.
+- **[Windows installer](https://github.com/shemat0/Mira-Game-Crosshair/raw/refs/heads/main/CrosshairMira-Setup.msi)** installs the editor for your account. Choose Start menu and desktop shortcuts in the wizard. Removing the editor through Installed apps preserves presets.
+- **[Portable EXE](https://github.com/shemat0/Mira-Game-Crosshair/raw/refs/heads/main/Crosshair%20Mira.exe)** runs directly. Both versions use the same settings and presets in your Windows profile. The builds are unsigned.
+
+## Xbox Game Bar · experimental
+
+Launch the editor and select **Settings → Connect widget**. The optional widget registers separately. This build requires Xbox Game Bar, Microsoft VCLibs 14 x64 and Windows developer package registration. Mira leaves Windows security settings unchanged.
+
+Open **Win + G → Widgets → Crosshair Mira**. Use the arrows to switch saved presets. Choose Center, pin the widget and dismiss Game Bar. Keep the editor running. The widget shows centered crosshairs on the primary display. Offsets, other monitors and oversized images use the desktop overlay. The widget has no Start menu shortcut and stays available to Portable after MSI removal. To remove the widget, run `Get-AppxPackage CrosshairMira.GameBar | Remove-AppxPackage` in PowerShell.
+
+## Controls
 
 Choose **English** or **Русский** each time you start the app manually. Both languages use the same local presets and settings.
 
@@ -61,6 +70,9 @@ Mira migrates presets from presets.xml once, assigning numbered names to invalid
 
 On Windows x64, install stable Rust (MSVC), Visual Studio Build Tools with C++ support and the Windows SDK. Run `.\build.ps1` from the repository root. This builds the app and copies `target\release\crosshair-mira.exe` to `Crosshair Mira.exe` in the root. Run `cargo test --release --locked` to verify the build.
 
-SHA-256 of the included executable
+To regenerate the bundled widget, run `.\gamebar\build.ps1` with MSVC x64 and Windows SDK 10.0.26100.0 before building Rust. After building the editor, run `python installer/build.py` on Windows to package the MSI.
 
-`3970c925a92d82ddd81b1f3758ac08ed48a881ed492d66d7e888b92da5fae15b`
+### SHA-256
+
+- Crosshair Mira.exe  `d41a00298768d982ae54c35e235190057024dc917de6cca95142abebfdab5f4c`
+- CrosshairMira-Setup.msi  `189c5cdd17fb1bf348824be431aa37c7287503e25db4ea8992b2f7739dc3c319`

@@ -319,7 +319,14 @@ pub fn start(auto: bool, hidden: bool) {
         let mutex = CreateMutexW(null(), 0, wide("Local\\MiraCrosshairApp").as_ptr());
         if mutex.is_null() || GetLastError() == ERROR_ALREADY_EXISTS {
             if !auto {
-                error("Crosshair Mira is already running.\nCrosshair Mira уже запущена.")
+                let other = FindWindowW(
+                    wide("CrosshairMiraRust").as_ptr(),
+                    wide("Crosshair Mira • Beta").as_ptr(),
+                );
+                if !other.is_null() {
+                    ShowWindowAsync(other, SW_RESTORE);
+                    SetForegroundWindow(other);
+                }
             }
             return;
         }
@@ -379,7 +386,13 @@ pub fn start(auto: bool, hidden: bool) {
         let mut events = vec![];
         let mut moving = false;
         let mut origin = None;
-        let mut last = None;
+        let mut last: Option<Config> = None;
+        let bar_path = crate::gamebar::path();
+        let mut bridge = None;
+        let mut pinned = false;
+        let mut label = String::new();
+        let mut selected = None;
+        SetTimer(h, 3, 750, None);
         let mut size = (0, 0);
         let mut pixels = vec![];
         let mut redraw = true;
@@ -504,8 +517,31 @@ pub fn start(auto: bool, hidden: bool) {
                     }
                     let m = app.monitor();
                     app.clamp_position();
-                    if app.c.Visible || moving {
-                        let pix = app.raster();
+                    if let Some(name) = selected.take() {
+                        label = name;
+                    } else if let Some(old) = last.as_ref() {
+                        let mut prior = old.clone();
+                        prior.Visible = app.c.Visible;
+                        prior.English = app.c.English;
+                        if prior != app.c {
+                            label.clear();
+                        }
+                    }
+                    let pix = (app.c.Visible || moving).then(|| app.raster());
+                    let available = !moving
+                        && m.primary
+                        && app.c.X == 0
+                        && app.c.Y == 0
+                        && pix.as_ref().is_some_and(|p| p.width() <= 1024);
+                    if let Some(bar) = &bridge {
+                        crate::gamebar::Bridge::publish(
+                            bar,
+                            &app.c,
+                            &label,
+                            if available { pix.as_ref() } else { None },
+                        );
+                    }
+                    if let Some(pix) = pix.filter(|_| !available || !pinned) {
                         overlay(ov, &app.c, m, &pix, moving);
                     } else {
                         ShowWindow(ov, SW_HIDE);
@@ -521,6 +557,27 @@ pub fn start(auto: bool, hidden: bool) {
             let (id, v, l) = (msg.message, msg.wParam, msg.lParam);
             if id == WM_TIMER {
                 KillTimer(h, v);
+                if v == 3 {
+                    if !app.choice && bridge.is_none() {
+                        bridge = crate::gamebar::Bridge::open(&bar_path);
+                        if bridge.is_some() {
+                            last = None;
+                        }
+                    }
+                    SetTimer(h, 3, if bridge.is_some() { 150 } else { 1500 }, None);
+                    if let Some(bar) = &bridge {
+                        let (active, cmd) = bar.tick();
+                        if pinned != active {
+                            pinned = active;
+                            last = None;
+                        }
+                        if matches!(cmd, 1..=3) {
+                            selected = app.widget_command(cmd);
+                            redraw = true;
+                        }
+                    }
+                    continue;
+                }
                 if v == 2 {
                     app.save();
                     continue;

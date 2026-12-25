@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+ xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+ xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3" IgnorableNamespaces="uap uap3">
+ <Identity Name="CrosshairMira.GameBar" Publisher="CN=Crosshair Mira" Version="0.3.0.5" ProcessorArchitecture="x64"/>
+ <Properties>
+  <DisplayName>Crosshair Mira</DisplayName>
+  <PublisherDisplayName>Crosshair Mira</PublisherDisplayName>
+  <Logo>GameBar\Store.png</Logo>
+ </Properties>
+ <Dependencies>
+  <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.19041.0" MaxVersionTested="10.0.26100.0"/>
+  <PackageDependency Name="Microsoft.VCLibs.140.00" MinVersion="14.0.30035.0" Publisher="CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US"/>
+ </Dependencies>
+ <Resources><Resource Language="en-us"/><Resource Language="ru-ru"/></Resources>
+ <Applications>
+  <Application Id="Mira" Executable="MiraWidget.exe" EntryPoint="Mira.App">
+   <uap:VisualElements AppListEntry="none" DisplayName="Crosshair Mira" Description="Crosshair Mira for Xbox Game Bar"
+    Square150x150Logo="GameBar\Tile.png" Square44x44Logo="GameBar\Icon.png" BackgroundColor="#101216">
+    <uap:SplashScreen Image="GameBar\Splash.png" BackgroundColor="#101216"/>
+   </uap:VisualElements>
+   <Extensions>
+    <uap3:Extension Category="windows.appExtension">
+     <uap3:AppExtension Name="microsoft.gameBarUIExtension" Id="MiraCrosshair" DisplayName="Crosshair Mira" Description="Crosshair and presets" PublicFolder="GameBar">
+      <uap3:Properties>
+       <GameBarWidget Type="Standard">
+        <HomeMenuVisible>true</HomeMenuVisible>
+        <PinningSupported>true</PinningSupported>
+        <Window>
+         <AllowForegroundTransparency>true</AllowForegroundTransparency>
+         <Size><Height>288</Height><Width>360</Width><MinHeight>288</MinHeight><MinWidth>360</MinWidth><MaxHeight>288</MaxHeight><MaxWidth>360</MaxWidth></Size>
+         <ResizeSupported><Horizontal>false</Horizontal><Vertical>false</Vertical></ResizeSupported>
+        </Window>
+       </GameBarWidget>
+      </uap3:Properties>
+     </uap3:AppExtension>
+    </uap3:Extension>
+   </Extensions>
+  </Application>
+ </Applications>
+ <Extensions>
+  <!-- SDK proxies -->
+  <Extension Category="windows.activatableClass.inProcessServer">
+   <InProcessServer>
+    <Path>Microsoft.Gaming.XboxGameBar.dll</Path>
+    <!-- SDK classes -->
+   </InProcessServer>
+  </Extension>
+ </Extensions>
+</Package>

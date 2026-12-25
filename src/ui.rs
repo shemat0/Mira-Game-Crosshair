@@ -308,6 +308,40 @@ impl App {
             self.notice = l(self.c.English, "Сочетание занято", "Shortcut unavailable").into()
         }
     }
+    pub fn widget_command(&mut self, cmd: u32) -> Option<String> {
+        if self.choice || self.moving || self.position.is_some() || self.capture {
+            return None;
+        }
+        if cmd == 1 {
+            self.c.Visible = !self.c.Visible;
+            return None;
+        }
+        if cmd != 2 && cmd != 3 {
+            return None;
+        }
+        let (lib, _) = Store::open(&self.dir).ok()?.list().ok()?;
+        let entries = lib.Items.Entry;
+        if entries.is_empty() {
+            return None;
+        }
+        let current = entries.iter().position(|e| {
+            let mut a = self.c.clone();
+            a.apply(e.Style.clone());
+            a == self.c
+        });
+        let n = entries.len();
+        let idx = if cmd == 2 {
+            (current.unwrap_or(0) + n - 1) % n
+        } else {
+            current.map_or(0, |i| (i + 1) % n)
+        };
+        self.c.apply(entries[idx].Style.clone());
+        self.page = 0;
+        self.canvas = Canvas::default();
+        self.photo = None;
+        self.confirm = None;
+        Some(entries[idx].Name.clone())
+    }
     fn go(&mut self, tab: i32) {
         self.tab = tab;
         self.confirm = None;
@@ -502,6 +536,31 @@ impl App {
         }
     }
     fn settings(&mut self, ui: &mut Ui) {
+        text(ui, 74., 647., "Xbox Game Bar", 17., WHITE);
+        if btn(
+            ui,
+            rect(752., 634., 193., 36.),
+            l(self.c.English, "Подключить виджет", "Connect widget"),
+            false,
+        ) {
+            self.notice=if crate::gamebar::install(){
+              l(self.c.English,"Виджет подключён. Нажмите Win + G.","Widget connected. Press Win + G.")
+           }else{
+              l(self.c.English,"Не удалось подключить виджет. Проверьте режим разработчика Windows и Game Bar.","Could not register widget. Check Windows Developer Mode and Game Bar.")
+           }.into();
+        }
+        text(
+            ui,
+            74.,
+            673.,
+            l(
+                self.c.English,
+                "Win + G  ·  Виджеты → Crosshair Mira  ·  Закрепите для показа в игре",
+                "Win + G  ·  Widgets → Crosshair Mira  ·  Pin to show in game",
+            ),
+            14.,
+            MUTED,
+        );
         let en = self.c.English;
         let tr = |a, b| l(en, a, b);
         text(
