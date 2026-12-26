@@ -1125,7 +1125,11 @@ mod tests {
         assert_eq!(bounds(&c).0, 116.);
         c.Scale = 1024.;
         assert!(render(&c, None, 1.).width() >= 1188);
-        for i in 0..6 {
+        let mut fourth = preset(3);
+        assert!(!fourth.Top);
+        fourth.Top = true;
+        assert_eq!(preset(QUICK_SHAPES - 1), fourth);
+        for i in 0..QUICK_SHAPES {
             let p = render(&preset(i), None, 1.);
             assert!(p.data().iter().any(|b| *b > 0));
         }

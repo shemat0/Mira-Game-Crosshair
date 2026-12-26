@@ -344,8 +344,8 @@ pub fn preset(n: usize) -> Config {
             a.Dot = true;
             a.Radius = 10
         }
-        3 => {
-            a.Top = false;
+        3 | 6 => {
+            a.Top = n == 6;
             a.Dot = true;
             a.Gap = 6
         }
@@ -360,14 +360,6 @@ pub fn preset(n: usize) -> Config {
             a.Length = 8;
             a.Gap = 10;
             a.Radius = 13
-        }
-        6 => {
-            a.Dot = true;
-            a.Diameter = 4;
-            a.Length = 6;
-            a.Width = 1;
-            a.Gap = 9;
-            a.Outer = false;
         }
         _ => {}
     }
