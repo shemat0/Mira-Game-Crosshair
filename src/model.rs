@@ -73,6 +73,9 @@ pub struct Layer {
     pub design: Option<Design>,
     pub name: String,
     pub png: String,
+    // Diameter in source pixels before the layer and editor transforms.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dot_pixels: Option<f32>,
     pub canvas: CanvasPrefs,
     pub x: i32,
     pub y: i32,
@@ -87,6 +90,7 @@ impl Layer {
             name,
             design: None,
             png: String::new(),
+            dot_pixels: None,
             canvas: CanvasPrefs::default(),
             x: 0,
             y: 0,
@@ -112,6 +116,7 @@ impl Layer {
         self.x = self.x.clamp(-512, 512);
         self.y = self.y.clamp(-512, 512);
         self.size = self.size.clamp(1, 1024);
+        self.dot_pixels = self.dot_pixels.filter(|d| (0.001..=1024.).contains(d));
         self.angle = self.angle.clamp(0, 360);
         self.opacity = self.opacity.clamp(0, 100);
         self.canvas.Width = self.canvas.Width.clamp(1, 1024);

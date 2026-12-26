@@ -290,4 +290,36 @@ mod tests {
             parse(br#"{"model":[{"type":"image","image":"data:image/png;base64,xxx"}]}"#).is_none()
         );
     }
+    #[test]
+    fn small_glowing_circle_scales_without_square_corners() {
+        let obj = serde_json::json!({"model":[{"type":"model",
+          "dot":{"diameter":2,"opacity":1,"shape":"circle","color":"#fefefe","blur":0},
+          "outline":{"color":"#5700ff","opacity":1,"blur":1,"thickness":1},
+          "line":{"opacity":0}
+        }]});
+        let (_, mut c) = parse(obj.to_string().as_bytes()).unwrap();
+        let layer = &c.Layers[0];
+        assert_eq!(layer.size, 12);
+        assert_eq!(
+            layer.dot_pixels.unwrap() * layer.size as f32 / layer.canvas.Width as f32,
+            2.
+        );
+        for scale in [100, 300] {
+            c.EditorScale = scale;
+            let pix = crate::render::render(&c, None, 1.);
+            let mid = pix.width() / 2;
+            assert_eq!(mid, 6 * scale as u32 / 100);
+            assert!(pix.pixel(mid, mid).unwrap().red() > 100);
+            let preview = crate::render::render(&c, None, 16.);
+            let m = preview.width() / 2;
+            let r = 16 * scale as u32 / 100;
+            let x = r * 4 / 5;
+            assert!(preview.pixel(m + x, m).unwrap().green() > 220);
+            assert!(preview.pixel(m + x, m + x).unwrap().green() < 30);
+            assert!(preview.pixel(m + r * 2, m).unwrap().blue() > 30);
+            if scale == 300 {
+                assert!(pix.pixel(mid + 2, mid + 2).unwrap().green() < 80);
+            }
+        }
+    }
 }

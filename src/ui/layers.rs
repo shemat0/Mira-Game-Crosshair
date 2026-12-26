@@ -65,6 +65,7 @@ impl App {
             self.canvas.reference(ui, &self.c);
         }
         let l = &mut self.c.Layers[self.c.Active];
+        let original = l.dot_pixels.map(|_| l.png.clone());
         let mut tmp = Config {
             Mode: 2,
             Drawing: std::mem::take(&mut l.png),
@@ -77,6 +78,9 @@ impl App {
             self.canvas.ui(ui, &mut tmp);
         } else {
             self.canvas.release(&mut tmp);
+        }
+        if original.is_some_and(|png| png != tmp.Drawing) {
+            l.dot_pixels = None;
         }
         l.png = tmp.Drawing;
         l.canvas = tmp.Canvas;
@@ -380,6 +384,7 @@ impl App {
                 ui.ctx().request_repaint();
             }
         }
+        let output_scale = self.c.editor_scale();
         let layer = &mut self.c.Layers[i];
         ui.place(
             rect(764. + dx, 264., 206., 30.),
@@ -533,43 +538,111 @@ impl App {
                     layer.x = 0;
                     layer.y = 0;
                 }
-                text(
-                    ui,
-                    764. + dx,
-                    542.,
-                    t("Пиксельный слой", "Pixel layer"),
-                    17.,
-                    WHITE,
-                );
-                text(
-                    ui,
-                    764. + dx,
-                    575.,
-                    t("Откройте «Рисование»,", "Switch to Paint to draw,"),
-                    14.,
-                    MUTED,
-                );
-                text(
-                    ui,
-                    764. + dx,
-                    598.,
-                    t("чтобы рисовать или менять", "erase pixels or change"),
-                    14.,
-                    MUTED,
-                );
-                text(
-                    ui,
-                    764. + dx,
-                    621.,
-                    t("размер холста.", "the canvas size."),
-                    14.,
-                    MUTED,
-                );
+                if let Some(dot) = layer.dot_pixels {
+                    let ratio = dot * output_scale / layer.canvas.Width.max(1) as f32;
+                    let mut diameter = ratio * layer.size as f32;
+                    text(
+                        ui,
+                        764. + dx,
+                        540.,
+                        t("Диаметр точки", "Dot diameter"),
+                        14.,
+                        WHITE,
+                    );
+                    if ui
+                        .place(
+                            rect(764. + dx, 556., 100., 30.),
+                            DragValue::new(&mut diameter)
+                                .range(ratio..=ratio * 1024.)
+                                .speed(0.1)
+                                .fixed_decimals(1)
+                                .suffix(" px"),
+                        )
+                        .changed()
+                    {
+                        layer.size = (diameter / ratio).round().clamp(1., 1024.) as i32;
+                    }
+                    text(
+                        ui,
+                        764. + dx,
+                        609.,
+                        t("На экране, с учётом", "On screen, including"),
+                        14.,
+                        MUTED,
+                    );
+                    text(
+                        ui,
+                        764. + dx,
+                        631.,
+                        t("масштаба прицела.", "crosshair scaling."),
+                        14.,
+                        MUTED,
+                    );
+                    text(
+                        ui,
+                        764. + dx,
+                        665.,
+                        t("Свечение меняется", "Glow scales with"),
+                        14.,
+                        MUTED,
+                    );
+                    text(
+                        ui,
+                        764. + dx,
+                        687.,
+                        t("вместе с точкой.", "the dot."),
+                        14.,
+                        MUTED,
+                    );
+                } else {
+                    text(
+                        ui,
+                        764. + dx,
+                        542.,
+                        t("Пиксельный слой", "Pixel layer"),
+                        17.,
+                        WHITE,
+                    );
+                    text(
+                        ui,
+                        764. + dx,
+                        575.,
+                        t("Откройте «Рисование»,", "Switch to Paint to draw,"),
+                        14.,
+                        MUTED,
+                    );
+                    text(
+                        ui,
+                        764. + dx,
+                        598.,
+                        t("чтобы рисовать или менять", "erase pixels or change"),
+                        14.,
+                        MUTED,
+                    );
+                    text(
+                        ui,
+                        764. + dx,
+                        621.,
+                        t("размер холста.", "the canvas size."),
+                        14.,
+                        MUTED,
+                    );
+                }
             }
             self.design_view(ui);
         }
         // Keep the preview texture within egui's 2048 px limit at large output sizes.
-        let preview_scale = (1023. / extent(&self.c)).min(1.);
+        let detail = if self
+            .c
+            .Layers
+            .iter()
+            .any(|l| l.visible && l.dot_pixels.is_some())
+        {
+            16.
+        } else {
+            1.
+        };
+        let preview_scale = (1023. / extent(&self.c)).min(detail);
         if self.preview.as_ref().is_none_or(|(c, _)| c != &self.c) {
             let pix = render(&self.c, None, preview_scale);
             self.preview = Some((self.c.clone(), texture(ui, &pix)));
@@ -577,7 +650,12 @@ impl App {
         let tex = &self.preview.as_ref().unwrap().1;
         let mini = rect(42., 660. + dy, 169., 83.);
         ui.painter().rect_filled(mini, 7., BG);
-        drawtex(ui, tex, mini, (75. / tex.size_vec2().y).min(4.));
+        drawtex(
+            ui,
+            tex,
+            mini,
+            (75. / tex.size_vec2().y).min(4. / preview_scale.max(1.)),
+        );
         if !self.studio.paint || param {
             ui.painter_at(board(ui)).image(
                 tex.id(),

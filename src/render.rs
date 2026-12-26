@@ -346,14 +346,27 @@ fn compose(c: &Config, zoom: f32) -> Pixmap {
             let [r, g, b, a] = pixel.0;
             *dst = ColorU8::from_rgba(r, g, b, a).premultiply();
         }
-        let k = l.size as f32 * zoom / w.max(h) as f32;
+        // Downsample premultiplied colours together to retain coverage at the edge.
+        let target = l.size as f32 * zoom;
+        if l.dot_pixels.is_some() && w == h && target < w as f32 {
+            let n = target.ceil().max(1.) as u32;
+            let source = image::RgbaImage::from_raw(w, h, src.take()).unwrap();
+            let filtered = image::imageops::resize(&source, n, n, image::imageops::Triangle);
+            src = Pixmap::from_vec(
+                filtered.into_raw(),
+                tiny_skia::IntSize::from_wh(n, n).unwrap(),
+            )
+            .unwrap();
+        }
+        let (w, h) = (src.width(), src.height());
+        let k = target / w.max(h) as f32;
         let tr = Transform::from_translate(-(w as f32) * 0.5, -(h as f32) * 0.5)
             .post_scale(k, k)
             .post_rotate(l.angle as f32)
             .post_translate(half + l.x as f32 * zoom, half + l.y as f32 * zoom);
         let paint = PixmapPaint {
             opacity: l.opacity as f32 / 100.,
-            quality: if k < 1. || l.angle % 90 != 0 {
+            quality: if l.dot_pixels.is_some() || k < 1. || l.angle % 90 != 0 {
                 FilterQuality::Bilinear
             } else {
                 FilterQuality::Nearest

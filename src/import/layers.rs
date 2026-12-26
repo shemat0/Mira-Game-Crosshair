@@ -77,7 +77,15 @@ fn models_layer(
     if half > 512. || half * half * rays.len() as f32 > 2_000_000. {
         return None;
     }
-    let side = half as u32 * 2;
+    // Keep detail for the editor and overlay even for a two-pixel source dot.
+    let logical_side = half as u32 * 2;
+    let round_dot = rays.is_empty() && diameter > 0. && d["shape"] == "circle";
+    let samples = if round_dot {
+        (512 / logical_side).clamp(1, 32)
+    } else {
+        1
+    };
+    let side = logical_side * samples;
     let mut out = Pixmap::new(side, side)?;
     *budget = budget.checked_sub(u64::from(side).pow(2) * (rays.len() as u64 + 1) * 2)?;
     if l["shape"] == "image" && !rays.is_empty() {
@@ -105,58 +113,61 @@ fn models_layer(
             out.draw_pixmap(0, 0, stamp.as_ref(), &paint, tr, None);
         }
     }
-    let mut paint_shape =
-        |path: &Path, tr: Transform, stroke: f32, style: &Value, blur: f32| -> Option<()> {
-            let opacity = bounded(&style["opacity"], 0., 1., 1.)?;
-            if opacity == 0. {
-                return Some(());
-            }
-            let [r, g, b] = rgb(&color(&style["color"])?);
-            let mut mask = Pixmap::new(side, side)?;
-            let mut ink = Paint::default();
-            ink.set_color_rgba8(255, 255, 255, 255);
-            if stroke > 0. {
-                mask.stroke_path(
-                    path,
-                    &ink,
-                    &Stroke {
-                        width: stroke,
-                        line_cap: if l["capStyle"] == "flat" {
-                            LineCap::Butt
-                        } else {
-                            LineCap::Round
-                        },
-                        line_join: LineJoin::Round,
-                        ..Default::default()
+    let mut paint_shape = |path: &Path,
+                           tr: Transform,
+                           stroke: f32,
+                           style: &Value,
+                           blur: f32|
+     -> Option<()> {
+        let opacity = bounded(&style["opacity"], 0., 1., 1.)?;
+        if opacity == 0. {
+            return Some(());
+        }
+        let [r, g, b] = rgb(&color(&style["color"])?);
+        let mut mask = Pixmap::new(side, side)?;
+        let mut ink = Paint::default();
+        ink.set_color_rgba8(255, 255, 255, 255);
+        if stroke > 0. {
+            mask.stroke_path(
+                path,
+                &ink,
+                &Stroke {
+                    width: stroke,
+                    line_cap: if l["capStyle"] == "flat" {
+                        LineCap::Butt
+                    } else {
+                        LineCap::Round
                     },
-                    tr,
-                    None,
-                );
-            } else {
-                mask.fill_path(path, &ink, FillRule::Winding, tr, None);
-            }
-            let a = image::GrayImage::from_fn(side, side, |x, y| {
-                image::Luma([mask.pixel(x, y).unwrap().alpha()])
-            });
-            let alpha = if blur > 0. {
-                image::imageops::fast_blur(&a, blur * 0.5)
-            } else {
-                a
-            };
-            for (dst, &v) in mask.pixels_mut().iter_mut().zip(alpha.as_raw()) {
-                *dst =
-                    ColorU8::from_rgba(r, g, b, (v as f32 * opacity).round() as u8).premultiply();
-            }
-            out.draw_pixmap(
-                0,
-                0,
-                mask.as_ref(),
-                &PixmapPaint::default(),
-                Transform::identity(),
+                    line_join: LineJoin::Round,
+                    ..Default::default()
+                },
+                tr,
                 None,
             );
-            Some(())
+        } else {
+            mask.fill_path(path, &ink, FillRule::Winding, tr, None);
+        }
+        let a = image::GrayImage::from_fn(side, side, |x, y| {
+            image::Luma([mask.pixel(x, y).unwrap().alpha()])
+        });
+        let alpha = if blur > 0. {
+            image::imageops::fast_blur(&a, blur * samples as f32 * if round_dot { 1. } else { 0.5 })
+        } else {
+            a
         };
+        for (dst, &v) in mask.pixels_mut().iter_mut().zip(alpha.as_raw()) {
+            *dst = ColorU8::from_rgba(r, g, b, (v as f32 * opacity).round() as u8).premultiply();
+        }
+        out.draw_pixmap(
+            0,
+            0,
+            mask.as_ref(),
+            &PixmapPaint::default(),
+            Transform::identity(),
+            None,
+        );
+        Some(())
+    };
     for edge in [true, false] {
         if edge && (outline == 0. || o["opacity"].as_f64() == Some(0.)) {
             continue;
@@ -250,7 +261,7 @@ fn models_layer(
             }
             paint_shape(
                 &path.finish()?,
-                Transform::from_translate(half, half),
+                Transform::from_translate(half, half).post_scale(samples as f32, samples as f32),
                 0.,
                 if edge { o } else { d },
                 if edge { glow } else { dot_soft },
@@ -266,7 +277,10 @@ fn models_layer(
         format!("{} {}", label, index + 1),
         &crate::render::rgba(&out),
     );
-    layer.size = (side as f32 * scale).round().clamp(1., 1024.) as i32;
+    if round_dot {
+        layer.dot_pixels = Some(diameter * samples as f32);
+    }
+    layer.size = (logical_side as f32 * scale).round().clamp(1., 1024.) as i32;
     Some(layer)
 }
 pub(super) fn convert(
