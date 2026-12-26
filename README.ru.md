@@ -1,4 +1,4 @@
-# Crosshair Mira 0.3.0-beta.29
+# Crosshair Mira 0.3.0-beta.30
 
 [English](README.md) · **Русский**
 
@@ -126,5 +126,5 @@ Ctrl + O открывает библиотеку. Нажмите «Примен�
 
 ### SHA-256
 
-- Crosshair Mira.exe  `5091cb84ed8924f05faa978268e697931560255f1c1ee20e5c4a4daddb83c322`
-- CrosshairMira-Setup.msi  `e4540b67cc335947e787235d6dd12d11c382de609eb6a80bbe33cc62df73948e`
+- Crosshair Mira.exe  `19ffd3c6a44e2d4f644b3a1a64e036c216e8705560a0353d5569b9849fe449fd`
+- CrosshairMira-Setup.msi  `a75d0b283db5abb07ac17ef0012a657ec48deb170a8274c6c95ddeeae5f2ab2b`

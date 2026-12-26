@@ -997,6 +997,10 @@ pub fn start(auto: bool, hidden: bool) {
                         if id != WM_MOUSEMOVE {
                             let pressed = id == WM_LBUTTONDOWN || id == WM_RBUTTONDOWN;
                             if pressed {
+                                // We consume mouse presses before DefWindowProc can focus the window.
+                                if GetForegroundWindow() == h && GetFocus() != h {
+                                    SetFocus(h);
+                                }
                                 SetCapture(h);
                             } else {
                                 ReleaseCapture();

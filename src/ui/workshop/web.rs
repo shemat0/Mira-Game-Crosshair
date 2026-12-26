@@ -32,6 +32,8 @@ impl Reader {
             );
         }
         let view = builder
+            // Off-screen readers must never take keyboard input from the editor.
+            .with_focused(false)
             .with_visible(true)
             .with_bounds(wry::Rect {
                 position: wry::dpi::PhysicalPosition::new(-1600, -1200).into(),
@@ -272,6 +274,9 @@ fn modio_window() {
             null_mut(),
         );
         assert!(!h.is_null());
+        use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetFocus, SetFocus};
+        SetFocus(h);
+        assert_eq!(GetFocus(), h);
         let mut last = 0;
         for requested in [15, 0, 10] {
             let number = if requested == 0 { last } else { requested };
@@ -279,6 +284,7 @@ fn modio_window() {
             let (tx, rx) = mpsc::channel();
             let mut panel = None;
             assert!(Panel::start(&mut panel, h, "", 0, ["", ""], number, tx));
+            assert_eq!(GetFocus(), h, "catalog stole keyboard focus");
             let mut job = (number == 15)
                 .then(|| Download::new(h, "mrsavage".into(), "MrSavage".into()).unwrap());
             let mut downloaded = job.is_none();
@@ -286,6 +292,7 @@ fn modio_window() {
 
             let mut msg = std::mem::zeroed();
             while start.elapsed() < Duration::from_secs(35) {
+                assert_eq!(GetFocus(), h, "background web content stole keyboard focus");
                 panel.as_mut().unwrap().poll();
                 if let Ok(Event::List(_, page)) = rx.try_recv() {
                     let p = page.unwrap();
@@ -319,6 +326,7 @@ fn modio_window() {
             assert!(listed && downloaded);
             drop(job);
             drop(panel);
+            assert_eq!(GetFocus(), h);
         }
         DestroyWindow(h);
     }

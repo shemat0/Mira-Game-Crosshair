@@ -1765,6 +1765,21 @@ mod tests {
                         DispatchMessageW(&msg);
                     }
                     frame(&mut app, vec![], "");
+                    if n == 5 && app.workshop.query.is_empty() {
+                        click!(320., 172.);
+                        frame(&mut app, vec![Event::Text("Мира".into())], "");
+                        assert_eq!(app.workshop.query, "Мира");
+                        keypress!(Key::A, ctrl);
+                        keypress!(Key::Backspace, Modifiers::NONE);
+                        assert!(app.workshop.query.is_empty());
+                    }
+                    if n == 90 && app.workshop.query.is_empty() {
+                        click!(550., 668.);
+                        keypress!(Key::A, ctrl);
+                        frame(&mut app, vec![Event::Text("15".into())], "");
+                        keypress!(Key::Enter, Modifiers::NONE);
+                        assert_eq!(app.workshop.page, 15);
+                    }
                     if n == 160 {
                         frame(&mut app, vec![], "modio-grid");
                         click!(362., 391.);

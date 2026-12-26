@@ -460,6 +460,7 @@ impl App {
             let search = ui.place(
                 rect(262., 155., 228., 34.),
                 TextEdit::singleline(&mut b.query)
+                    .id_salt("catalog_query")
                     .char_limit(64)
                     .hint_text(t("Поиск по названию", "Search by title")),
             );
@@ -553,6 +554,7 @@ impl App {
         let edit = ui.place(
             rect(x + 110., y, 75., 34.),
             TextEdit::singleline(&mut b.jump)
+                .id_salt("catalog_jump")
                 .char_limit(6)
                 .horizontal_align(Align::Center),
         );
