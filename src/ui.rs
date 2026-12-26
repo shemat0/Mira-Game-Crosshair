@@ -1257,7 +1257,7 @@ mod tests {
         );
         assert_ne!(preview_id(), Some(first));
         assert_eq!(app.c, before_help);
-        click!(658., 175.);
+        click!(714., 175.);
         assert_eq!(app.c.Mode, 1);
         frame(&mut app, vec![], "advanced");
         click!(877., 175.);
@@ -1557,6 +1557,26 @@ mod tests {
         frame(&mut app, vec![], "tiles");
         click!(150., 510.);
         assert_eq!(app.document.active.as_ref().unwrap().Name, "Mira 4");
+        click!(920., 170.);
+        assert_eq!(app.c.Mode, 4);
+        let source = app.c.Layers[app.c.Active].clone();
+        let initial_count = app.c.Layers.len();
+        for count in initial_count + 1..=MAX_LAYERS {
+            click!(83., 502.);
+            assert_eq!(app.c.Layers.len(), count);
+            assert_eq!(app.c.Active, count - 1);
+            let copy = &app.c.Layers[app.c.Active];
+            assert_eq!(copy.png, source.png);
+            assert_eq!(copy.design, source.design);
+            assert!(copy.name.chars().count() <= 24);
+        }
+        click!(83., 502.);
+        assert_eq!(app.c.Layers.len(), MAX_LAYERS);
+        keypress!(Key::Z, ctrl);
+        assert_eq!(app.c.Layers.len(), MAX_LAYERS - 1);
+        keypress!(Key::Y, ctrl);
+        assert_eq!(app.c.Layers.len(), MAX_LAYERS);
+        frame(&mut app, vec![], "copied-layers");
         click!(881., 25.);
         assert_eq!(app.window.command.take(), Some(chrome::Command::Minimize));
         click!(924., 25.);

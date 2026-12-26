@@ -193,14 +193,6 @@ impl App {
             self.position = Some((self.c.X, self.c.Y));
         }
 
-        text(
-            ui,
-            46.,
-            224.,
-            &format!("{}   {len}/16", t("Слои", "Layers")),
-            16.,
-            WHITE,
-        );
         let confirm = self.remove_layer == Some(i);
         for (n, title) in [
             t("Выше", "Up"),
@@ -238,7 +230,7 @@ impl App {
                     2 => {
                         let mut layer = self.c.Layers[i].clone();
                         layer.name =
-                            format!("{} +", layer.name.chars().take(24).collect::<String>());
+                            format!("{} +", layer.name.chars().take(22).collect::<String>());
                         self.add_layer(layer);
                     }
                     3 if confirm => self.delete_layer(),
@@ -247,6 +239,17 @@ impl App {
                 }
             }
         }
+        // A toolbar action can change both the layer count and selection this frame.
+        let len = self.c.Layers.len();
+        let i = self.c.Active;
+        text(
+            ui,
+            46.,
+            224.,
+            &format!("{}   {len}/{MAX_LAYERS}", t("Слои", "Layers")),
+            16.,
+            WHITE,
+        );
         let mut panel = ui.new_child(
             UiBuilder::new()
                 .max_rect(rect(41., 246., 177., 194. + dy))

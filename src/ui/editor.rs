@@ -326,8 +326,14 @@ impl App {
         let extra = super::layers::extra(ui);
         let dy = super::layers::vertical(ui);
         if self.c.Mode < 2 {
-            card(ui, rect(462. + extra, 136., 528., 568. + dy));
+            let top = if self.window.maximized { 136. } else { 196. };
+            card(ui, rect(462. + extra, top, 528., 704. + dy - top));
         }
+        let mode_left = if !self.window.maximized {
+            500. + extra
+        } else {
+            480. + extra
+        };
         for (n, title) in [
             t("Простой", "Simple"),
             t("Расширенный", "Advanced"),
@@ -338,7 +344,7 @@ impl App {
         {
             if btn(
                 ui,
-                rect(480. + extra + 165. * n as f32, 154., 160., 35.),
+                rect(mode_left + 165. * n as f32, 154., 160., 35.),
                 title,
                 self.c.Mode.min(2) == n as i32,
             ) {

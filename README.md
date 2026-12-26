@@ -1,4 +1,4 @@
-# Crosshair Mira 0.3.0-beta.17
+# Crosshair Mira 0.3.0-beta.18
 
 **English** · [Русский](README.ru.md)
 
@@ -106,5 +106,5 @@ To regenerate the bundled widget, run `.\gamebar\build.ps1` with MSVC x64 and Wi
 
 ### SHA-256
 
-- Crosshair Mira.exe  `8e79be784ed4fb191e79e25542ccc18e2ff93cf4e8a2189f85bd135200b3dc44`
-- CrosshairMira-Setup.msi  `31918c7b6d1ea3c9945ec7bd1b36087365842c2230ccf47545ec06305e8e6908`
+- Crosshair Mira.exe  `7a30fda082af03a08ae2a34d14556f45fbef8d610bf530b5c17f6c9ad01c5509`
+- CrosshairMira-Setup.msi  `c5f677e7e709e6337a4270bae9d26a03e03e1c765440c5e2bfe1a26cbf597b89`
