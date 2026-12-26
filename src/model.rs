@@ -76,6 +76,8 @@ pub struct Layer {
     // Diameter in source pixels before the layer and editor transforms.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dot_pixels: Option<f32>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub smooth: bool,
     pub canvas: CanvasPrefs,
     pub x: i32,
     pub y: i32,
@@ -91,6 +93,7 @@ impl Layer {
             design: None,
             png: String::new(),
             dot_pixels: None,
+            smooth: false,
             canvas: CanvasPrefs::default(),
             x: 0,
             y: 0,

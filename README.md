@@ -1,4 +1,4 @@
-# Crosshair Mira 0.3.0-beta.20
+# Crosshair Mira 0.3.0-beta.21
 
 **English** · [Русский](README.ru.md)
 
@@ -85,6 +85,8 @@ The beta stores settings and presets in `%LOCALAPPDATA%\CrosshairMira`. On first
 
 Open **Presets** → **Import MIRA / ZIP / JSON** and select a mod.io ZIP, JSON or image (PNG, JPEG, BMP, GIF). Mira saves each supported preset under a unique name and applies the first. Save your current work before importing.
 
+For a single model with repeated image arms, Mira shows Base and adds Source plus a static Firing pose when supported geometry changes. Extra layers start hidden. Use the eye icons to switch views.
+
 For round glowing dots in Editor, use **Design → Dot diameter** to set the on-screen diameter including crosshair scaling. The layer bounds include glow and padding. Reimport the source ZIP to replace older low-resolution copies.
 
 Simple models open in Advanced mode. Complex geometry, images, drawings and text become separate raster layers in Editor. GIFs use the first frame. Animations and firing effects are omitted. Fonts, outlines, blur and shapes may differ. ZIPs are read in memory without fetching external files. Limits include 16 MiB for input and total decompressed data, 64 JSON files, 16 layers per crosshair, 4096 × 4096 source images, 1024 px per layer and 8 MiB per saved preset. Excessively complex packages may be rejected.
@@ -108,5 +110,5 @@ To regenerate the bundled widget, run `.\gamebar\build.ps1` with MSVC x64 and Wi
 
 ### SHA-256
 
-- Crosshair Mira.exe  `b2747f5ce678d0dbbd440a3edb85af128beea7bd162620c352b226568eccff1d`
-- CrosshairMira-Setup.msi  `26b280ba34f1496df991848c386f12e69a81bd80e940f1375f245859c487aade`
+- Crosshair Mira.exe  `83c3ed2ea7bc7088d31467f1ba61a2808b49dbdcba4171c94b0a38d8c1487fc9`
+- CrosshairMira-Setup.msi  `9a24445eae50cc7e4613ddc9f40619bed62246451f2fe66b590d84aee34069c2`

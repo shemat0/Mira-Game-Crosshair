@@ -348,7 +348,7 @@ fn compose(c: &Config, zoom: f32) -> Pixmap {
         }
         // Downsample premultiplied colours together to retain coverage at the edge.
         let target = l.size as f32 * zoom;
-        if l.dot_pixels.is_some() && w == h && target < w as f32 {
+        if (l.smooth || l.dot_pixels.is_some()) && w == h && target < w as f32 {
             let n = target.ceil().max(1.) as u32;
             let source = image::RgbaImage::from_raw(w, h, src.take()).unwrap();
             let filtered = image::imageops::resize(&source, n, n, image::imageops::Triangle);
@@ -366,7 +366,7 @@ fn compose(c: &Config, zoom: f32) -> Pixmap {
             .post_translate(half + l.x as f32 * zoom, half + l.y as f32 * zoom);
         let paint = PixmapPaint {
             opacity: l.opacity as f32 / 100.,
-            quality: if l.dot_pixels.is_some() || k < 1. || l.angle % 90 != 0 {
+            quality: if (l.smooth || l.dot_pixels.is_some()) || k < 1. || l.angle % 90 != 0 {
                 FilterQuality::Bilinear
             } else {
                 FilterQuality::Nearest

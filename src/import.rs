@@ -322,4 +322,21 @@ mod tests {
             }
         }
     }
+    #[test]
+    fn image_arms_keep_source_and_optional_pose() {
+        let mut assets = Assets::new();
+        let mut png = Cursor::new(Vec::new());
+        let img = image::RgbaImage::from_fn(12, 12, |_, y| {
+            image::Rgba([255, 255, 255, if y < 6 { 255 } else { 0 }])
+        });
+        img.write_to(&mut png, image::ImageFormat::Png).unwrap();
+        assets.insert("stamp.png".into(), png.into_inner());
+        let model = serde_json::json!({"type":"model","line":{"length":5,"thickness":39,"offset":2,"image":"stamp.png","shape":"image","flipImage":true,"armCount":5,"rotation":180},"firingOptions":{"line":{"length":41,"rotation":324},"layer":{"size":0.9}}});
+        let c = layers::convert(&[model], &assets, &mut { PIXELS }).unwrap();
+        assert_eq!(c.Layers.len(), 3);
+        assert!(c.Layers[0].visible && !c.Layers[1].visible && !c.Layers[2].visible);
+        assert_ne!(c.Layers[0].png, c.Layers[1].png);
+        assert_eq!(crate::model::decode(&c.Layers[2].png).unwrap(), img);
+        assert!(c.Layers[0].canvas.Width > c.Layers[0].size);
+    }
 }

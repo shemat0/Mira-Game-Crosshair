@@ -636,7 +636,7 @@ impl App {
             .c
             .Layers
             .iter()
-            .any(|l| l.visible && l.dot_pixels.is_some())
+            .any(|l| l.visible && (l.smooth || l.dot_pixels.is_some()))
         {
             16.
         } else {

@@ -67,10 +67,22 @@ fn models_layer(
     if rays.is_empty() && diameter == 0. {
         return None;
     }
+    // For image arms the offset is the full opening between opposite edges.
+    let gap = if l["shape"] == "image" {
+        gap * 0.5
+    } else {
+        gap
+    };
     let radius = if rays.is_empty() {
         0.
     } else {
         gap + len + width
+    };
+    let stamps = l["shape"] == "image" && !rays.is_empty();
+    let radius = if stamps {
+        (gap + len).hypot(width * 0.5)
+    } else {
+        radius
     };
     let half =
         (radius.max(diameter * 0.5) + outline + 2. * glow.max(soft).max(dot_soft) + 2.).ceil();
@@ -80,7 +92,9 @@ fn models_layer(
     // Keep detail for the editor and overlay even for a two-pixel source dot.
     let logical_side = half as u32 * 2;
     let round_dot = rays.is_empty() && diameter > 0. && d["shape"] == "circle";
-    let samples = if round_dot {
+    let samples = if stamps {
+        (1024 / logical_side).clamp(1, 32)
+    } else if round_dot {
         (512 / logical_side).clamp(1, 32)
     } else {
         1
@@ -88,16 +102,12 @@ fn models_layer(
     let side = logical_side * samples;
     let mut out = Pixmap::new(side, side)?;
     *budget = budget.checked_sub(u64::from(side).pow(2) * (rays.len() as u64 + 1) * 2)?;
-    if l["shape"] == "image" && !rays.is_empty() {
+    if stamps {
         let src = super::media::source(l, assets, budget)?;
-        let img = image::imageops::resize(
-            &src,
-            width.round().max(1.) as u32,
-            len.round().max(1.) as u32,
-            image::imageops::Triangle,
-        );
-        let mut stamp = Pixmap::new(img.width(), img.height())?;
-        for (dst, pixel) in stamp.pixels_mut().iter_mut().zip(img.pixels()) {
+        // Transform the original stamp directly. Resizing to a five-pixel strip
+        // before rotating discarded the fine strokes of wide image arms.
+        let mut stamp = Pixmap::new(src.width(), src.height())?;
+        for (dst, pixel) in stamp.pixels_mut().iter_mut().zip(src.pixels()) {
             let [r, g, b, a] = pixel.0;
             *dst = ColorU8::from_rgba(r, g, b, a).premultiply();
         }
@@ -106,10 +116,16 @@ fn models_layer(
             quality: FilterQuality::Bilinear,
             ..Default::default()
         };
+        let flip = l["flipImage"] == true;
         for angle in rays.drain(..) {
-            let tr = Transform::from_translate(-width / 2., -gap - len)
-                .post_rotate(angle)
-                .post_translate(half, half);
+            let tr = Transform::from_scale(
+                width / src.width() as f32,
+                if flip { -len } else { len } / src.height() as f32,
+            )
+            .post_translate(-width / 2., if flip { -gap } else { -gap - len })
+            .post_rotate(angle)
+            .post_translate(half, half)
+            .post_scale(samples as f32, samples as f32);
             out.draw_pixmap(0, 0, stamp.as_ref(), &paint, tr, None);
         }
     }
@@ -277,6 +293,7 @@ fn models_layer(
         format!("{} {}", label, index + 1),
         &crate::render::rgba(&out),
     );
+    layer.smooth = stamps;
     if round_dot {
         layer.dot_pixels = Some(diameter * samples as f32);
     }
@@ -308,11 +325,80 @@ pub(super) fn convert(
         .round() as i32)
             .rem_euclid(360);
         layer.opacity = (100.
-            * bounded(&m["opacity"], 0., 1., 1.)?
+            * if layer.smooth {
+                1.
+            } else {
+                bounded(&m["opacity"], 0., 1., 1.)?
+            }
             * bounded(&m["layer"]["opacity"], 0., 1., 1.)?)
         .round() as i32;
         c.Layers.push(layer);
     }
     c.Active = c.Layers.len() - 1;
+    // A single repeated-image model can carry an alternate firing pose and a
+    // reusable source image. Keep the extra views hidden until selected.
+    if let [m] = models
+        && c.Layers[0].smooth
+    {
+        c.Layers[0].name = "Base".into();
+        let fire = &m["firingOptions"];
+        if fire["line"].is_object() {
+            let mut alternate = m.clone();
+            for (section, keys) in [
+                (
+                    "line",
+                    &[
+                        "length",
+                        "thickness",
+                        "offset",
+                        "rotation",
+                        "visibleArms",
+                        "opacity",
+                    ][..],
+                ),
+                ("layer", &["size"][..]),
+                ("position", &["x", "y"][..]),
+            ] {
+                if !alternate[section].is_null() && !alternate[section].is_object() {
+                    continue;
+                }
+                for &key in keys {
+                    let v = &fire[section][key];
+                    if v.is_number() || (key == "visibleArms" && v.is_array()) {
+                        alternate[section][key] = v.clone();
+                    }
+                }
+            }
+            if alternate != *m
+                && let Some(mut item) = models_layer(&alternate, 1, assets, budget)
+            {
+                item.name = "Firing".into();
+                item.opacity = c.Layers[0].opacity;
+                item.visible = false;
+                item.x = bounded(&alternate["position"]["x"], -512., 512., 0.)
+                    .unwrap_or(0.)
+                    .round() as i32;
+                item.y = bounded(&alternate["position"]["y"], -512., 512., 0.)
+                    .unwrap_or(0.)
+                    .round() as i32;
+                item.angle = c.Layers[0].angle;
+                c.Layers.push(item);
+            }
+        }
+        if let Some(img) = super::media::source(&m["line"], assets, budget) {
+            let source = if img.width().max(img.height()) > 1024 {
+                image::DynamicImage::ImageRgba8(img)
+                    .thumbnail(1024, 1024)
+                    .into_rgba8()
+            } else {
+                img
+            };
+            let mut item = Layer::image("Source".into(), &source);
+            item.size = c.Layers[0].size;
+            item.visible = false;
+            item.smooth = true;
+            c.Layers.push(item);
+        }
+    }
     Some(c)
 }
