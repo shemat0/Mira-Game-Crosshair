@@ -165,7 +165,7 @@ pub struct App {
     confirm: Option<(usize, bool)>,
     preview: Option<(Config, TextureHandle)>,
     icons: Vec<TextureHandle>,
-    thumbs: Vec<TextureHandle>,
+    thumbs: std::collections::HashMap<usize, TextureHandle>,
     canvas: Canvas,
     history: history::History,
     studio: layers::Studio,
@@ -226,7 +226,7 @@ impl App {
             confirm: None,
             preview: None,
             icons: vec![],
-            thumbs: vec![],
+            thumbs: Default::default(),
             canvas: Canvas::default(),
             history: Default::default(),
             studio: Default::default(),
@@ -237,7 +237,7 @@ impl App {
     }
     pub fn zoom_by(&mut self, delta: i32) {
         self.c.UiZoom = if delta == 0 {
-            75
+            DEFAULT_UI_ZOOM
         } else {
             (self.c.UiZoom + delta).clamp(50, 100)
         };
@@ -417,19 +417,27 @@ impl App {
         logo(ui, pos2(48., 46.));
         text(ui, 76., 45., "Crosshair Mira", 25., WHITE);
         text(ui, 248., 47., "BETA", 12., MINT);
-        let gear = rect(488. + extra / 2., 25., 44., 40.);
+        let gear = rect(484. + extra / 2., 19., 52., 52.);
         if btn(ui, gear, "", self.tab == 4) {
             self.go(if self.tab == 4 { 0 } else { 4 })
         }
         let col = if self.tab == 4 { MINT } else { WHITE };
+        let hub = gear.center();
         ui.painter()
-            .circle_stroke(gear.center(), 7., Stroke::new(2.0f32, col));
+            .circle_stroke(hub, 5.5, Stroke::new(5.5_f32, col));
         for i in 0..8 {
             let v = Vec2::angled(i as f32 * std::f32::consts::FRAC_PI_4);
-            ui.painter().line_segment(
-                [gear.center() + v * 7., gear.center() + v * 10.],
-                Stroke::new(3.0f32, col),
-            );
+            let side = v.rot90();
+            ui.painter().add(Shape::convex_polygon(
+                vec![
+                    hub + v * 9. - side * 3.5,
+                    hub + v * 15. - side * 2.5,
+                    hub + v * 15. + side * 2.5,
+                    hub + v * 9. + side * 3.5,
+                ],
+                col,
+                Stroke::NONE,
+            ));
         }
         if btn(
             ui,
@@ -898,87 +906,106 @@ impl App {
         let mut action = None;
         let mut child =
             ui.new_child(UiBuilder::new().max_rect(rect(62., 265., 894. + dx, 422. + dy)));
-        ScrollArea::vertical().show(&mut child, |u| {
-            for (i, e) in items.iter().enumerate() {
-                let (r, _) = u.allocate_exact_size(vec2(870. + dx, 67.), Sense::hover());
-                if self.thumbs.len() <= i {
-                    let a = &e.Style;
-                    let art = if a.Mode == 2 {
-                        decode(&a.Drawing)
-                    } else {
-                        decode(&a.Picture)
-                    };
-                    let zoom = if a.Mode == 4 {
-                        (22. / extent(a)).min(2.)
-                    } else if a.Mode >= 2 {
-                        44. / a.ArtSize as f32
-                    } else {
-                        (21. / (bounds(a).1 * a.Scale as f32 / 100.).max(1.)).min(2.)
-                    };
-                    self.thumbs.push(texture(u, &render(a, art.as_ref(), zoom)));
-                }
-                u.painter().rect_filled(r, 8., TILE);
-                drawtex(
-                    u,
-                    &self.thumbs[i],
-                    rect(r.left() + 6., r.top() + 5., 57., 57.),
-                    1.,
-                );
-                text(u, r.left() + 75., r.center().y, &e.Name, 15., WHITE);
-                let y = r.top() + 15.;
-                if let Some((j, delete)) = self.confirm.filter(|v| v.0 == i) {
-                    text(
-                        u,
-                        485. + dx,
-                        y + 17.,
-                        if delete {
-                            tr("Удалить?", "Delete?")
+        let columns = ((882. + dx) / 216.).floor() as usize;
+        let pitch = (882. + dx) / columns as f32;
+        let w = pitch - 12.;
+        child.spacing_mut().item_spacing.y = 12.;
+        ScrollArea::vertical().show_rows(
+            &mut child,
+            184.,
+            items.len().div_ceil(columns),
+            |u, rows| {
+                for row in rows {
+                    let (strip, _) = u.allocate_exact_size(vec2(870. + dx, 184.), Sense::hover());
+                    for col in 0..columns {
+                        let i = row * columns + col;
+                        let Some(e) = items.get(i) else { break };
+                        let x = strip.left() + col as f32 * pitch;
+                        let y = strip.top();
+                        let tile = rect(x, y, w, 184.);
+                        let preview = rect(x + 6., y + 6., w - 12., 100.);
+                        let thumb = self.thumbs.entry(i).or_insert_with(|| {
+                            let a = &e.Style;
+                            let art = match a.Mode {
+                                2 => decode(&a.Drawing),
+                                3 => decode(&a.Picture),
+                                _ => None,
+                            };
+                            let zoom = match a.Mode {
+                                4 => (44. / extent(a)).min(4.),
+                                2 | 3 => 88. / a.ArtSize as f32,
+                                _ => (43. / (bounds(a).1 * a.Scale as f32 / 100.).max(1.)).min(4.),
+                            };
+                            texture(u, &render(a, art.as_ref(), zoom))
+                        });
+                        let active = self
+                            .document
+                            .active
+                            .as_ref()
+                            .is_some_and(|a| a.Name == e.Name);
+                        let confirm = self.confirm.filter(|v| v.0 == i);
+                        let mut highlight = active;
+                        if confirm.is_none() {
+                            let response = hit(u, rect(x, y, w, 141.)).on_hover_text(format!(
+                                "{} · {}",
+                                e.Name,
+                                tr("Применить", "Apply")
+                            ));
+                            highlight |= response.hovered();
+                            if response.clicked() {
+                                action = Some((i, 0));
+                            }
+                        }
+                        u.painter()
+                            .rect_filled(tile, 10., if highlight { ACTIVE } else { TILE });
+                        u.painter()
+                            .rect_filled(preview, 7., Color32::from_rgb(24, 34, 41));
+                        drawtex(u, thumb, preview, 1.);
+                        let caption = rect(x + 8., y + 108., w - 16., 31.);
+                        let left = rect(x + 7., y + 143., (w - 20.) / 2., 34.);
+                        let right = left.translate(vec2(left.width() + 6., 0.));
+                        if let Some((_, delete)) = confirm {
+                            center(
+                                u,
+                                caption,
+                                if delete {
+                                    tr("Удалить?", "Delete?")
+                                } else {
+                                    tr("Заменить?", "Replace?")
+                                },
+                                15.,
+                                MINT,
+                            );
+                            if btn(u, left, tr("Да", "Yes"), true) {
+                                action = Some((i, if delete { 2 } else { 1 }));
+                                self.confirm = None;
+                            }
+                            if btn(u, right, tr("Отмена", "Cancel"), false) {
+                                self.confirm = None;
+                            }
                         } else {
-                            tr("Заменить?", "Replace?")
-                        },
-                        15.,
-                        MINT,
-                    );
-                    if btn(u, rect(695. + dx, y, 105., 35.), tr("Да", "Yes"), true) {
-                        action = Some((j, if delete { 2 } else { 1 }));
-                        self.confirm = None
-                    }
-                    if btn(
-                        u,
-                        rect(808. + dx, y, 105., 35.),
-                        tr("Отмена", "Cancel"),
-                        false,
-                    ) {
-                        self.confirm = None
-                    }
-                } else {
-                    if btn(
-                        u,
-                        rect(578. + dx, y, 105., 35.),
-                        tr("Применить", "Apply"),
-                        true,
-                    ) {
-                        action = Some((i, 0))
-                    }
-                    if btn(
-                        u,
-                        rect(695. + dx, y, 105., 35.),
-                        tr("Обновить", "Update"),
-                        false,
-                    ) {
-                        self.confirm = Some((i, false))
-                    }
-                    if btn(
-                        u,
-                        rect(808. + dx, y, 105., 35.),
-                        tr("Удалить", "Delete"),
-                        false,
-                    ) {
-                        self.confirm = Some((i, true))
+                            let mut job = text::LayoutJob::simple_singleline(
+                                e.Name.clone(),
+                                FontId::proportional(15.),
+                                if highlight { MINT } else { WHITE },
+                            );
+                            job.wrap.max_width = caption.width();
+                            job.wrap.max_rows = 1;
+                            job.wrap.break_anywhere = true;
+                            let name = u.painter().layout_job(job);
+                            u.painter()
+                                .galley(caption.center() - name.size() / 2., name, WHITE);
+                            if btn(u, left, tr("Обновить", "Update"), false) {
+                                self.confirm = Some((i, false));
+                            }
+                            if btn(u, right, tr("Удалить", "Delete"), false) {
+                                self.confirm = Some((i, true));
+                            }
+                        }
                     }
                 }
-            }
-        });
+            },
+        );
         if let Some((i, kind)) = action {
             if kind == 0 {
                 self.history.open_document();
@@ -1029,7 +1056,7 @@ impl App {
 }
 fn snapshot(c: &Config) -> Config {
     let mut a = c.clone();
-    a.UiZoom = 75;
+    a.UiZoom = DEFAULT_UI_ZOOM;
     if c.Mode != 4 {
         a.Layers.clear();
         a.Active = 0;
@@ -1307,9 +1334,12 @@ mod tests {
         view_width.set(1020);
         frame(&mut app, vec![], "");
         assert_eq!(app.tab, 4);
-        assert_eq!(app.c.UiZoom, 75);
+        assert_eq!(app.c.UiZoom, 60);
         click!(818., 187.);
-        assert_eq!(app.c.UiZoom, 80);
+        assert_eq!(app.c.UiZoom, 65);
+        click!(886., 187.);
+        assert_eq!(app.c.UiZoom, 60);
+        click!(818., 187.);
         click!(782., 452.);
         assert!(app.c.English);
         frame(&mut app, vec![], "settings");
@@ -1319,7 +1349,11 @@ mod tests {
         click!(842., 227.);
         assert_eq!(app.lib.as_ref().unwrap().Items.Entry.len(), 1);
         frame(&mut app, vec![], "library");
-        click!(624., 292.);
+        click!(222., 422.);
+        assert_eq!(app.confirm, Some((0, true)));
+        click!(222., 422.);
+        assert_eq!(app.confirm, None);
+        click!(152., 310.);
         assert_eq!(app.tab, 0);
         assert_eq!(app.document.active.as_ref().unwrap().Name, "Mira Русский");
         app.c.Layers[0].x = 16;
@@ -1343,7 +1377,7 @@ mod tests {
         view_width.set(1480);
         app.c.English = false;
         frame(&mut app, vec![], "");
-        click!(680., 43.);
+        click!(630., 43.);
         frame(&mut app, vec![], "file-menu");
         keypress!(Key::Escape, Modifiers::NONE);
         keypress!(Key::O, ctrl);
@@ -1352,7 +1386,7 @@ mod tests {
         app.c.English = true;
         app.save();
         let saved = App::from_dir(std::ptr::null_mut(), true, true, dir.clone()).unwrap();
-        assert_eq!(saved.c.UiZoom, 80);
+        assert_eq!(saved.c.UiZoom, 65);
         assert!(saved.c.English && !saved.c.Visible && !saved.choice);
         assert_eq!(saved.c.Layers, app.c.Layers);
         assert_eq!(saved.c.Layers[1].png, before);
@@ -1360,12 +1394,42 @@ mod tests {
         let (library, skipped) = Store::open(&dir).unwrap().list().unwrap();
         assert!(!skipped);
         assert_eq!(library.Items.Entry[0].Style.Layers[1].png, before);
-        click!(1080., 292.);
+        click!(152., 310.);
         assert!(app.document.active.is_some());
         keypress!(Key::Z, ctrl);
         assert!(app.document.active.is_none());
         keypress!(Key::S, ctrl);
         assert!(app.document.draft.is_some());
+        keypress!(Key::Escape, Modifiers::NONE);
+        app.go(0);
+        app.c.English = false;
+        view_width.set(2495);
+        view_height.set(1340);
+        frame(&mut app, vec![], "");
+        click!(2150., 170.);
+        assert_eq!(app.c.Mode, 1);
+        frame(&mut app, vec![], "compact-display");
+        click!(436., 1204.);
+        assert!(app.position.is_some());
+        app.position = None;
+        app.go(1);
+        frame(&mut app, vec![], "");
+        let entries = &mut app.lib.as_mut().unwrap().Items.Entry;
+        for i in 0..8 {
+            entries.push(Entry {
+                Name: if i == 0 {
+                    "Длинное название для проверки плитки".into()
+                } else {
+                    format!("Mira {}", i + 1)
+                },
+                Style: preset(i % 6),
+            });
+        }
+        view_width.set(1020);
+        view_height.set(804);
+        frame(&mut app, vec![], "tiles");
+        click!(150., 510.);
+        assert_eq!(app.document.active.as_ref().unwrap().Name, "Mira 4");
         std::fs::remove_dir_all(dir.parent().unwrap()).unwrap();
     }
 }

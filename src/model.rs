@@ -3,6 +3,9 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use image::RgbaImage;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
+
+pub const DEFAULT_UI_ZOOM: i32 = 60;
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct CanvasPrefs {
@@ -211,7 +214,7 @@ impl Default for Config {
             Color: "#5EF2BA".into(),
             Mode: Default::default(),
             BaseMode: 0,
-            UiZoom: 75,
+            UiZoom: DEFAULT_UI_ZOOM,
             X: Default::default(),
             Y: Default::default(),
             Vertical: 10,

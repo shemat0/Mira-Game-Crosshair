@@ -1,5 +1,22 @@
 use super::*;
 
+fn history_arrow(ui: &Ui, center: Pos2, redo: bool, color: Color32) {
+    let sign = if redo { -1. } else { 1. };
+    let point = |x, y| center + vec2(sign * x, y);
+    let arc = (0..=24)
+        .map(|i| {
+            let angle = std::f32::consts::PI * (0.62 - 1.62 * i as f32 / 24.);
+            point(5.5 * angle.cos(), 5.5 * angle.sin())
+        })
+        .collect();
+    let stroke = Stroke::new(1.6_f32, color);
+    ui.painter().add(Shape::line(arc, stroke));
+    ui.painter().add(Shape::line(
+        vec![point(-8.5, -2.), point(-5.5, 1.), point(-2.5, -2.)],
+        stroke,
+    ));
+}
+
 struct Step {
     document: u64,
     config: Config,
@@ -228,18 +245,21 @@ impl App {
         {
             let r = if self.c.Mode == 4 {
                 let origin = layers::board(ui).left_top() + vec2(12., -41.);
-                rect(origin.x + i as f32 * 84., origin.y, 78., 32.)
+                rect(origin.x + i as f32 * 94., origin.y, 88., 32.)
             } else {
-                rect(150. + i as f32 * 82., 146., 76., 29.)
+                rect(150. + i as f32 * 94., 146., 88., 29.)
             };
-            if available {
-                if btn(ui, r, title, false) {
+            let color = if available {
+                if btn(ui, r, "", false) {
                     direction = if i == 0 { -1 } else { 1 };
                 }
+                WHITE
             } else {
                 ui.painter().rect_filled(r, 7., PANEL);
-                center(ui, r, title, 14., Color32::from_gray(115));
-            }
+                Color32::from_gray(135)
+            };
+            history_arrow(ui, pos2(r.left() + 18., r.center().y), i == 1, color);
+            center(ui, r.translate(vec2(10., 0.)), title, 14., color);
         }
         if btn(
             ui,

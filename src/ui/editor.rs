@@ -487,7 +487,8 @@ impl App {
                 drawtex(ui, &self.icons[i], r, 1.);
             }
         }
-        card(ui, rect(30., 612. + dy, 416. + extra, 92.));
+        let panel_extra = extra.min(100.);
+        card(ui, rect(30., 612. + dy, 416. + panel_extra, 92.));
         text(
             ui,
             48.,
@@ -497,7 +498,7 @@ impl App {
             WHITE,
         );
         let mut screen =
-            ui.new_child(UiBuilder::new().max_rect(rect(48., 652. + dy, 232. + extra, 36.)));
+            ui.new_child(UiBuilder::new().max_rect(rect(48., 652. + dy, 232. + panel_extra, 36.)));
         screen.spacing_mut().interact_size.y = 34.;
         let label = |n: usize, m: Screen| {
             format!(
@@ -513,7 +514,7 @@ impl App {
             )
         };
         ComboBox::from_id_salt("mon")
-            .width(231. + extra)
+            .width(231. + panel_extra)
             .selected_text(label(self.c.Monitor as usize, self.monitor()))
             .show_ui(&mut screen, |u| {
                 for (n, m) in self.screens.iter().enumerate() {
@@ -522,7 +523,7 @@ impl App {
             });
         if btn(
             ui,
-            rect(290. + extra, 652. + dy, 137., 35.),
+            rect(290. + panel_extra, 652. + dy, 137., 35.),
             t("Положение", "Position"),
             false,
         ) {

@@ -121,7 +121,7 @@ impl App {
             .as_ref()
             .map(|e| e.Name.as_str())
             .unwrap_or(t("Без имени", "Untitled"));
-        let title = rect(292., 28., 105. + half, 34.);
+        let title = rect(292., 28., (101. + half).min(300.), 34.);
         let resp = hit(ui, title);
         ui.painter()
             .rect_filled(title, 6., if resp.hovered() { TILE } else { PANEL });
@@ -138,7 +138,7 @@ impl App {
         {
             action = Some(Action::Copy);
         }
-        let r = rect(404. + half, 28., 77., 34.);
+        let r = rect(title.right() + 7., 28., 77., 34.);
         let menu = hit(ui, r);
         ui.painter()
             .rect_filled(r, 6., if menu.hovered() { ACTIVE } else { TILE });

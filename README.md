@@ -1,4 +1,4 @@
-# Crosshair Mira 0.3.0-beta.11
+# Crosshair Mira 0.3.0-beta.12
 
 **English** · [Русский](README.ru.md)
 
@@ -45,7 +45,9 @@ Share saves a local .mira file. Choose an unused filename and send the file to s
 
 ### Interface scale and history
 
-The interface defaults to 75% of its previous size. Adjust it from 50% to 100% in Settings, with Ctrl + mouse wheel or Ctrl + plus / minus. Ctrl + 0 restores 75%. Mira remembers your preference. Interface scale has no effect on crosshair size.
+The interface defaults to 60% of its previous size. Adjust it from 50% to 100% in Settings, with Ctrl + mouse wheel or Ctrl + plus / minus. Ctrl + 0 restores 60%. Mira remembers your preference. Interface scale has no effect on crosshair size.
+
+In My presets, click a tile preview or its name to apply the crosshair. Fit centers the canvas and adjusts only the preview zoom.
 
 Open **History** and click a step to restore it. Ctrl + Z undoes an edit. Ctrl + Shift + Z or Ctrl + Y redoes it. Delete removes the selected layer. When editing text or numbers, the keys work inside the field. History keeps up to 100 changes per session, fewer for large images. A new edit after undo replaces the later steps.
 
@@ -98,5 +100,5 @@ To regenerate the bundled widget, run `.\gamebar\build.ps1` with MSVC x64 and Wi
 
 ### SHA-256
 
-- Crosshair Mira.exe  `d99c643625c8c70f782a992a5bee3b2d07bafbbf5de3a14e8b6e85f11bb6a557`
-- CrosshairMira-Setup.msi  `2f446a271bd591baacb452417a752780c31b0419874feff52f8f04c52faecc60`
+- Crosshair Mira.exe  `a3f6c0e28bcd62a0d15737365d0b9afdde18ed8795e6717b0c498a7158713f6b`
+- CrosshairMira-Setup.msi  `87f6d85510967931cb51ecbff00931b27526ad60dcc9eb9288a6efdeba0abc7a`
