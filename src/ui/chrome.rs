@@ -40,9 +40,11 @@ impl App {
         let (start, y, w) = if self.choice {
             (339., 4., 35.)
         } else {
-            (860. + layers::extra(ui), 26., 43.)
+            (860. + layers::extra(ui), 6., 43.)
         };
-        let drag = if self.choice {
+        let drag = if !max {
+            ui.clip_rect()
+        } else if self.choice {
             rect(0., 0., 330., 60.)
         } else {
             rect(24., 14., 260., 58.)
@@ -184,10 +186,10 @@ impl App {
         }
     }
 
-    pub(super) fn close_settings(&mut self, ui: &Ui, dx: f32, y: f32) {
+    pub(super) fn close_settings(&mut self, ui: &Ui, y: f32) {
         let en = self.c.English;
         let t = |a, b| l(en, a, b);
-        line(ui, 72., y, 876. + dx);
+        line(ui, 72., y, 876.);
         text(
             ui,
             74.,
@@ -217,7 +219,7 @@ impl App {
         {
             if btn(
                 ui,
-                rect(540. + dx + i as f32 * 137., y + 22., 131., 36.),
+                rect(540. + i as f32 * 137., y + 22., 131., 36.),
                 title,
                 self.c.CloseAction == action,
             ) {

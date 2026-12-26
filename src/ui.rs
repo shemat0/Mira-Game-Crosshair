@@ -11,6 +11,7 @@ use windows_sys::Win32::Foundation::HWND;
 pub(crate) mod chrome;
 mod editor;
 mod files;
+mod help;
 mod history;
 mod layers;
 mod paint;
@@ -238,12 +239,32 @@ impl App {
             saved: None,
         })
     }
+    pub fn ui_zoom(&self) -> i32 {
+        if self.window.maximized {
+            self.c.UiZoom
+        } else {
+            self.c.WindowZoom
+        }
+    }
+    fn set_ui_zoom(&mut self, zoom: i32) {
+        let target = if self.window.maximized {
+            &mut self.c.UiZoom
+        } else {
+            &mut self.c.WindowZoom
+        };
+        *target = zoom.clamp(50, 100);
+    }
     pub fn zoom_by(&mut self, delta: i32) {
-        self.c.UiZoom = if delta == 0 {
+        let default = if self.window.maximized {
             DEFAULT_UI_ZOOM
         } else {
-            (self.c.UiZoom + delta).clamp(50, 100)
+            100
         };
+        self.set_ui_zoom(if delta == 0 {
+            default
+        } else {
+            self.ui_zoom() + delta
+        });
     }
     pub fn monitor(&self) -> Screen {
         self.screens
@@ -513,7 +534,9 @@ impl App {
         if self.tab == 0 {
             self.file_bar(ui);
         }
-        if self.tab != 0 {
+        if self.tab == 4 {
+            card(ui, rect(30., 136., 960., 568.))
+        } else if self.tab != 0 {
             card(ui, rect(30., 136., 960. + extra, 568. + dy))
         }
         match self.tab {
@@ -600,12 +623,10 @@ impl App {
         self.close_dialog(ui);
     }
     fn settings(&mut self, ui: &mut Ui) {
-        let dx = layers::extra(ui);
-        let dy = layers::vertical(ui);
-        text(ui, 74., 647. + dy, "Xbox Game Bar", 17., WHITE);
+        text(ui, 74., 647., "Xbox Game Bar", 17., WHITE);
         if btn(
             ui,
-            rect(752. + dx, 634. + dy, 193., 36.),
+            rect(540., 634., 193., 36.),
             l(self.c.English, "Подключить виджет", "Connect widget"),
             false,
         ) {
@@ -618,7 +639,7 @@ impl App {
         text(
             ui,
             74.,
-            673. + dy,
+            673.,
             l(
                 self.c.English,
                 "Win + G  ·  Виджеты → Crosshair Mira  ·  Закрепите для показа в игре",
@@ -639,37 +660,32 @@ impl App {
         );
         text(
             ui,
-            512. + dx,
+            490.,
             189.,
             tr("Масштаб интерфейса", "Interface scale"),
             15.,
             MUTED,
         );
-        if btn(ui, rect(679. + dx, 172., 36., 33.), "−", false) {
+        if btn(ui, rect(679., 172., 36., 33.), "−", false) {
             self.zoom_by(-5);
         }
-        let mut zoom = self.c.UiZoom;
+        let mut zoom = self.ui_zoom();
         if ui
             .place(
-                rect(721. + dx, 172., 78., 33.),
+                rect(721., 172., 78., 33.),
                 DragValue::new(&mut zoom).range(50..=100).suffix("%"),
             )
             .changed()
         {
-            self.c.UiZoom = zoom;
+            self.set_ui_zoom(zoom);
         }
-        if btn(ui, rect(805. + dx, 172., 36., 33.), "+", false) {
+        if btn(ui, rect(805., 172., 36., 33.), "+", false) {
             self.zoom_by(5);
         }
-        if btn(
-            ui,
-            rect(848. + dx, 172., 97., 33.),
-            tr("Сброс", "Reset"),
-            false,
-        ) {
+        if btn(ui, rect(848., 172., 97., 33.), tr("Сброс", "Reset"), false) {
             self.zoom_by(0);
         }
-        self.close_settings(ui, dx, 541. + dy * 0.8);
+        self.close_settings(ui, 541.);
         let rows = [
             (
                 tr("Автозапуск с Windows", "Start with Windows"),
@@ -711,8 +727,8 @@ impl App {
             ),
         ];
         for (i, (a, b)) in rows.iter().enumerate() {
-            let y = 225. + i as f32 * (79. + dy / 5.);
-            line(ui, 72., y, 876. + dx);
+            let y = 225. + i as f32 * 79.;
+            line(ui, 72., y, 876.);
             let enabled = i != 1 || self.startup != 0;
             text(
                 ui,
@@ -725,11 +741,14 @@ impl App {
             text(ui, 74., y + 60., b, 14., MUTED);
             if i < 2 {
                 let on = self.startup > i as i32;
-                let r = rect(884. + dx, y + 33., 56., 29.);
+                let r = rect(540., y + 30., 56., 29.);
                 ui.painter()
                     .rect_filled(r, 15., if on { MINT } else { TILE });
                 ui.painter().circle_filled(
-                    pos2(if on { 925. + dx } else { 899. + dx }, y + 47.5),
+                    pos2(
+                        if on { r.right() - 15. } else { r.left() + 15. },
+                        r.center().y,
+                    ),
                     10.,
                     if on { BG } else { MUTED },
                 );
@@ -750,7 +769,7 @@ impl App {
                 for (j, label) in ["English", "Русский"].iter().enumerate() {
                     if btn(
                         ui,
-                        rect(730. + dx + j as f32 * 108., y + 30., 103., 36.),
+                        rect(540. + j as f32 * 108., y + 30., 103., 36.),
                         label,
                         en == (j == 0),
                     ) {
@@ -764,7 +783,7 @@ impl App {
                 {
                     if btn(
                         ui,
-                        rect(670. + dx + j as f32 * 140., y + 30., 132., 36.),
+                        rect(540. + j as f32 * 140., y + 30., 132., 36.),
                         label,
                         false,
                     ) {
@@ -1063,6 +1082,7 @@ impl App {
 fn snapshot(c: &Config) -> Config {
     let mut a = c.clone();
     a.UiZoom = DEFAULT_UI_ZOOM;
+    a.WindowZoom = 100;
     a.CloseAction = CloseAction::Ask;
     if c.Mode != 4 {
         a.EditorScale = 100;
@@ -1155,11 +1175,14 @@ mod tests {
         let mut data = vec![[0u8; 4]; 1020 * 804];
         let view_width = std::cell::Cell::new(1020usize);
         let view_height = std::cell::Cell::new(804usize);
+        let clock = std::cell::Cell::new(0.0);
         let mut frame = |app: &mut App, events: Vec<Event>, name: &str| {
             let width = view_width.get();
             let height = view_height.get();
             data.resize(width * height, [0; 4]);
+            clock.set(clock.get() + 0.02);
             let raw = RawInput {
+                time: Some(clock.get()),
                 events,
                 screen_rect: Some(rect(0., 0., width as f32, height as f32)),
                 ..Default::default()
@@ -1206,6 +1229,30 @@ mod tests {
         click!(585., 462.);
         assert!(!app.choice && !app.c.English);
         frame(&mut app, vec![], "simple");
+        click!(718., 391.);
+        assert_eq!(app.page, 1);
+        let before_help = app.c.clone();
+        frame(&mut app, vec![Event::PointerMoved(pos2(514., 467.))], "");
+        clock.set(clock.get() + 2.8);
+        frame(&mut app, vec![], "");
+        let preview_id = || {
+            ctx.data(|d| {
+                d.get_temp::<TextureHandle>(Id::new("live-help"))
+                    .map(|h| h.id())
+            })
+        };
+        assert!(preview_id().is_none());
+        clock.set(clock.get() + 0.25);
+        frame(&mut app, vec![], "diameter-small");
+        let first = preview_id().unwrap();
+        clock.set(clock.get() + 1.45);
+        frame(
+            &mut app,
+            vec![Event::PointerMoved(pos2(550., 467.))],
+            "diameter-large",
+        );
+        assert_ne!(preview_id(), Some(first));
+        assert_eq!(app.c, before_help);
         click!(658., 175.);
         assert_eq!(app.c.Mode, 1);
         frame(&mut app, vec![], "advanced");
@@ -1237,8 +1284,11 @@ mod tests {
                 "",
             );
         };
+        drag(&mut app, pos2(320., 785.), pos2(360., 785.));
+        assert_eq!(app.window.command.take(), Some(chrome::Command::Drag));
         drag(&mut app, pos2(486., 454.), pos2(502., 446.));
         assert_eq!((app.c.Layers[0].x, app.c.Layers[0].y), (2, -1));
+        assert!(app.window.command.is_none());
         let side = app.c.Layers[0].size;
         let corner = pos2(502., 471.) + Vec2::splat(side as f32 * 4.);
         drag(&mut app, corner, corner + Vec2::splat(16.));
@@ -1401,13 +1451,18 @@ mod tests {
         view_width.set(1020);
         frame(&mut app, vec![], "");
         assert_eq!(app.tab, 4);
-        assert_eq!(app.c.UiZoom, 60);
+        assert_eq!(app.ui_zoom(), 100);
+        click!(698., 187.);
+        assert_eq!(app.ui_zoom(), 95);
+        app.window.maximized = true;
+        assert_eq!(app.ui_zoom(), 65);
         click!(818., 187.);
-        assert_eq!(app.c.UiZoom, 65);
+        assert_eq!(app.ui_zoom(), 70);
         click!(886., 187.);
-        assert_eq!(app.c.UiZoom, 60);
-        click!(818., 187.);
-        click!(782., 430.);
+        assert_eq!(app.ui_zoom(), 65);
+        app.window.maximized = false;
+        assert_eq!(app.ui_zoom(), 95);
+        click!(580., 430.);
         assert!(app.c.English);
         frame(&mut app, vec![], "settings");
         click!(290., 108.);
@@ -1454,6 +1509,7 @@ mod tests {
         app.save();
         let saved = App::from_dir(std::ptr::null_mut(), true, true, dir.clone()).unwrap();
         assert_eq!(saved.c.UiZoom, 65);
+        assert_eq!(saved.c.WindowZoom, 95);
         assert!(saved.c.English && !saved.c.Visible && !saved.choice);
         assert_eq!(saved.c.Layers, app.c.Layers);
         assert_eq!(saved.c.Layers[1].png, before);
@@ -1497,11 +1553,11 @@ mod tests {
         frame(&mut app, vec![], "tiles");
         click!(150., 510.);
         assert_eq!(app.document.active.as_ref().unwrap().Name, "Mira 4");
-        click!(881., 44.);
+        click!(881., 25.);
         assert_eq!(app.window.command.take(), Some(chrome::Command::Minimize));
-        click!(924., 44.);
+        click!(924., 25.);
         assert_eq!(app.window.command.take(), Some(chrome::Command::ToggleSize));
-        click!(968., 44.);
+        click!(968., 25.);
         assert!(app.window.prompt);
         frame(&mut app, vec![], "close-dialog");
         keypress!(Key::Escape, Modifiers::NONE);
@@ -1519,7 +1575,7 @@ mod tests {
         assert_eq!(app.c.CloseAction, CloseAction::Exit);
         click!(600., 580.);
         assert_eq!(app.c.CloseAction, CloseAction::Ask);
-        click!(968., 44.);
+        click!(968., 25.);
         assert!(app.window.prompt);
         click!(320., 409.);
         click!(395., 452.);

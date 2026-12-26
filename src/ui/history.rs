@@ -36,6 +36,7 @@ pub(super) struct History {
 
 fn preferences(dst: &mut Config, src: &Config) {
     dst.UiZoom = src.UiZoom;
+    dst.WindowZoom = src.WindowZoom;
     dst.CloseAction = src.CloseAction;
     dst.English = src.English;
     dst.Visible = src.Visible;

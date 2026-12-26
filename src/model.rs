@@ -12,7 +12,7 @@ pub enum CloseAction {
     Exit,
 }
 
-pub const DEFAULT_UI_ZOOM: i32 = 60;
+pub const DEFAULT_UI_ZOOM: i32 = 65;
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
@@ -160,6 +160,7 @@ pub struct Config {
     pub Mode: i32,
     pub BaseMode: i32,
     pub UiZoom: i32,
+    pub WindowZoom: i32,
     pub CloseAction: CloseAction,
     pub X: i32,
     pub Y: i32,
@@ -225,6 +226,7 @@ impl Default for Config {
             Mode: Default::default(),
             BaseMode: 0,
             UiZoom: DEFAULT_UI_ZOOM,
+            WindowZoom: 100,
             CloseAction: CloseAction::Ask,
             X: Default::default(),
             Y: Default::default(),
@@ -327,6 +329,7 @@ pub fn decode(data: &str) -> Option<RgbaImage> {
             .into_rgba8(),
     )
 }
+pub const QUICK_SHAPES: usize = 7;
 pub fn preset(n: usize) -> Config {
     let mut a = Config::default();
     match n {
@@ -358,6 +361,14 @@ pub fn preset(n: usize) -> Config {
             a.Gap = 10;
             a.Radius = 13
         }
+        6 => {
+            a.Dot = true;
+            a.Diameter = 4;
+            a.Length = 6;
+            a.Width = 1;
+            a.Gap = 9;
+            a.Outer = false;
+        }
         _ => {}
     }
     a
@@ -368,6 +379,7 @@ impl Config {
     }
     pub fn normalize(&mut self) {
         self.UiZoom = self.UiZoom.clamp(50, 100);
+        self.WindowZoom = self.WindowZoom.clamp(50, 100);
         self.EditorScale = self.EditorScale.clamp(1, 300);
         self.Mode = self.Mode.clamp(0, 4);
         self.Layers.truncate(MAX_LAYERS);
@@ -469,6 +481,7 @@ impl Config {
             a.EditorScale = self.EditorScale;
         }
         a.UiZoom = self.UiZoom;
+        a.WindowZoom = self.WindowZoom;
         a.CloseAction = self.CloseAction;
         a.Monitor = self.Monitor;
         a.X = self.X;

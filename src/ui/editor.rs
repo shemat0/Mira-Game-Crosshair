@@ -1,10 +1,19 @@
+use super::help::{self, Effect::*};
 use super::*;
-fn row(ui: &mut Ui, name: &str, v: &mut i32, min: i32, max: i32, unit: &str) -> bool {
+fn row(
+    ui: &mut Ui,
+    effect: help::Effect,
+    name: &str,
+    v: &mut i32,
+    min: i32,
+    max: i32,
+    unit: &str,
+) -> bool {
     let before = *v;
     ui.push_id(name, |u| {
         u.horizontal(|ui| {
             ui.spacing_mut().item_spacing = vec2(8., 4.);
-            ui.add_sized([154., 30.], Label::new(name).halign(Align::Min));
+            help::label(ui, name, effect, 154.);
             ui.spacing_mut().slider_width = 201.;
             ui.scope(|ui| {
                 ui.visuals_mut().selection.bg_fill = MINT;
@@ -23,12 +32,12 @@ fn row(ui: &mut Ui, name: &str, v: &mut i32, min: i32, max: i32, unit: &str) -> 
     });
     *v != before
 }
-fn toggle(ui: &mut Ui, name: &str, b: &mut bool, en: bool) {
+fn toggle(ui: &mut Ui, effect: help::Effect, name: &str, b: &mut bool, en: bool) {
     let (r, _) = ui.allocate_exact_size(vec2(453., 34.), Sense::hover());
-    text(ui, r.left(), r.center().y, name, 14., WHITE);
+    help::caption(ui, r.left_center(), name, effect);
     if btn(
         ui,
-        rect(r.right() - 72., r.top() + 2., 72., 30.),
+        rect(r.left() + 294., r.top() + 2., 72., 30.),
         if *b {
             l(en, "Вкл", "On")
         } else {
@@ -39,9 +48,9 @@ fn toggle(ui: &mut Ui, name: &str, b: &mut bool, en: bool) {
         *b = !*b
     }
 }
-fn color(ui: &mut Ui, name: &str, hexstr: &mut String) {
+fn color(ui: &mut Ui, effect: help::Effect, name: &str, hexstr: &mut String) {
     ui.horizontal(|u| {
-        u.add_sized([175., 30.], Label::new(name).halign(Align::Min));
+        help::label(u, name, effect, 175.);
         let mut val = rgb(hexstr);
         if u.color_edit_button_srgb(&mut val).changed() {
             *hexstr = hex(val)
@@ -84,6 +93,7 @@ fn section(ui: &mut Ui, c: &mut Config, page: i32) {
         };
         toggle(
             ui,
+            Lines(outer),
             if outer {
                 t("Внешние линии", "Outer lines")
             } else if adv {
@@ -97,24 +107,32 @@ fn section(ui: &mut Ui, c: &mut Config, page: i32) {
         if outer {
             color(
                 ui,
+                OuterColor,
                 t("Цвет внешних линий", "Outer line color"),
                 &mut c.OuterColor,
             );
         }
         if adv {
-            row(ui, t("Непрозрачность", "Opacity"), alpha, 0, 100, "%");
+            row(
+                ui,
+                LineAlpha(outer),
+                t("Непрозрачность", "Opacity"),
+                alpha,
+                0,
+                100,
+                "%",
+            );
             toggle(
                 ui,
-                t(
-                    "Раздельная длина по осям",
-                    "Separate horizontal and vertical lengths",
-                ),
+                Split(outer),
+                t("Раздельная длина по осям", "Separate lengths by axis"),
                 split,
                 en,
             );
         }
         row(
             ui,
+            Length(outer, adv && *split),
             if adv && *split {
                 t("Длина по X", "Horizontal length")
             } else {
@@ -128,6 +146,7 @@ fn section(ui: &mut Ui, c: &mut Config, page: i32) {
         if adv && *split {
             row(
                 ui,
+                Vertical(outer),
                 t("Длина по Y", "Vertical length"),
                 vertical,
                 1,
@@ -135,9 +154,18 @@ fn section(ui: &mut Ui, c: &mut Config, page: i32) {
                 "px",
             );
         }
-        row(ui, t("Толщина", "Thickness"), width, 1, 16, "px");
         row(
             ui,
+            Width(outer),
+            t("Толщина", "Thickness"),
+            width,
+            1,
+            16,
+            "px",
+        );
+        row(
+            ui,
+            Gap(outer),
             t("Зазор", "Gap"),
             gap,
             0,
@@ -146,6 +174,7 @@ fn section(ui: &mut Ui, c: &mut Config, page: i32) {
         );
         row(
             ui,
+            Rotation(outer),
             t("Поворот", "Rotation"),
             angle,
             0,
@@ -153,14 +182,15 @@ fn section(ui: &mut Ui, c: &mut Config, page: i32) {
             "°",
         );
         ui.horizontal(|u| {
-            u.toggle_value(top, t("Верхняя линия", "Top line"));
+            help::option(u, top, t("Верхняя линия", "Top line"), Top(outer));
             if !adv || outer || !c.Chevron {
-                u.toggle_value(round, t("Скругление", "Rounded ends"));
+                help::option(u, round, t("Скругление", "Rounded ends"), Rounded(outer));
             }
         });
         if adv && !outer {
             toggle(
                 ui,
+                Chevron,
                 t("Шеврон наружу", "Outward chevron"),
                 &mut c.Chevron,
                 en,
@@ -168,6 +198,7 @@ fn section(ui: &mut Ui, c: &mut Config, page: i32) {
             if c.Chevron {
                 row(
                     ui,
+                    ChevronAngle,
                     t("Угол шеврона", "Chevron angle"),
                     &mut c.ChevronAngle,
                     5,
@@ -176,6 +207,7 @@ fn section(ui: &mut Ui, c: &mut Config, page: i32) {
                 );
                 row(
                     ui,
+                    ChevronRound,
                     t("Скругление", "Roundness"),
                     &mut c.ChevronRound,
                     0,
@@ -186,11 +218,20 @@ fn section(ui: &mut Ui, c: &mut Config, page: i32) {
         }
     } else {
         if adv || page == 1 {
-            toggle(ui, t("Показывать точку", "Show dot"), &mut c.Dot, en);
-            row(ui, t("Диаметр", "Diameter"), &mut c.Diameter, 1, 36, "px");
+            toggle(ui, Dot, t("Показывать точку", "Show dot"), &mut c.Dot, en);
+            row(
+                ui,
+                Diameter,
+                t("Диаметр", "Diameter"),
+                &mut c.Diameter,
+                1,
+                36,
+                "px",
+            );
             if adv {
                 row(
                     ui,
+                    DotBlur,
                     t("Размытие точки", "Dot blur"),
                     &mut c.DotBlur,
                     0,
@@ -200,6 +241,7 @@ fn section(ui: &mut Ui, c: &mut Config, page: i32) {
                 let mut own = !c.DotColor.is_empty();
                 toggle(
                     ui,
+                    DotColor,
                     t("Отдельный цвет точки", "Custom dot color"),
                     &mut own,
                     en,
@@ -208,13 +250,20 @@ fn section(ui: &mut Ui, c: &mut Config, page: i32) {
                     if c.DotColor.is_empty() {
                         c.DotColor = c.Color.clone();
                     }
-                    color(ui, t("Цвет точки", "Dot color"), &mut c.DotColor);
+                    color(ui, DotColor, t("Цвет точки", "Dot color"), &mut c.DotColor);
                 } else {
                     c.DotColor.clear();
                 }
-                toggle(ui, t("Квадратная точка", "Square dot"), &mut c.Square, en);
+                toggle(
+                    ui,
+                    SquareDot,
+                    t("Квадратная точка", "Square dot"),
+                    &mut c.Square,
+                    en,
+                );
                 row(
                     ui,
+                    DotAlpha,
                     t("Видимость точки", "Dot opacity"),
                     &mut c.DotAlpha,
                     0,
@@ -224,21 +273,42 @@ fn section(ui: &mut Ui, c: &mut Config, page: i32) {
             }
         }
         if page == 2 {
-            toggle(ui, t("Показывать кольцо", "Show ring"), &mut c.Ring, en);
-            row(ui, t("Радиус", "Radius"), &mut c.Radius, 2, 60, "px");
-            row(ui, t("Толщина", "Thickness"), &mut c.Rim, 1, 14, "px");
+            toggle(
+                ui,
+                Ring,
+                t("Показывать кольцо", "Show ring"),
+                &mut c.Ring,
+                en,
+            );
+            row(
+                ui,
+                Radius,
+                t("Радиус", "Radius"),
+                &mut c.Radius,
+                2,
+                60,
+                "px",
+            );
+            row(ui, Rim, t("Толщина", "Thickness"), &mut c.Rim, 1, 14, "px");
             if adv {
                 row(
                     ui,
+                    RingAlpha,
                     t("Видимость кольца", "Ring opacity"),
                     &mut c.RingAlpha,
                     0,
                     100,
                     "%",
                 );
-                color(ui, t("Цвет обводки", "Outline color"), &mut c.EdgeColor);
+                color(
+                    ui,
+                    EdgeColor,
+                    t("Цвет обводки", "Outline color"),
+                    &mut c.EdgeColor,
+                );
                 row(
                     ui,
+                    EdgeAlpha,
                     t("Видимость контура", "Outline opacity"),
                     &mut c.EdgeAlpha,
                     0,
@@ -321,6 +391,7 @@ impl App {
             child.spacing_mut().item_spacing.y = 6.;
             row(
                 &mut child,
+                Alpha,
                 t("Непрозрачность", "Opacity"),
                 &mut c.Alpha,
                 0,
@@ -332,6 +403,7 @@ impl App {
             let mut px = (base as f64 * c.Scale / 100.).round() as i32;
             if row(
                 &mut child,
+                Size,
                 t("Размер", "Size"),
                 &mut px,
                 if max == 0 { 0 } else { 1 },
@@ -347,6 +419,7 @@ impl App {
             }
             row(
                 &mut child,
+                Outline,
                 t("Обводка", "Outline"),
                 &mut c.Outline,
                 0,
@@ -460,17 +533,13 @@ impl App {
                 WHITE,
             );
             if self.icons.is_empty() {
-                for n in 0..6 {
+                for n in 0..QUICK_SHAPES {
                     self.icons.push(texture(ui, &render(&preset(n), None, 1.)))
                 }
             }
-            for i in 0..6 {
-                let r = rect(
-                    48. + (64. + extra / 6.) * i as f32,
-                    537. + dy,
-                    57. + extra / 6.,
-                    46.,
-                );
+            let pitch = (384. + extra) / QUICK_SHAPES as f32;
+            for i in 0..QUICK_SHAPES {
+                let r = rect(48. + pitch * i as f32, 537. + dy, pitch - 7., 46.);
                 if btn(ui, r, "", false) {
                     let mut a = preset(i);
                     a.Color = self.c.Color.clone();

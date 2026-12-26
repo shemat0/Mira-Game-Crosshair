@@ -50,8 +50,8 @@ def stream(name,file):
     call("CloseHandle",view)
 
 table("Property","Property Value","s72 l0",{
- "ProductName":"Crosshair Mira","ProductVersion":"0.3.14","ProductLanguage":1033,
- "ProductCode":"{B353CCB0-D52E-47D2-B8B1-86336645DB77}",
+ "ProductName":"Crosshair Mira","ProductVersion":"0.3.15","ProductLanguage":1033,
+ "ProductCode":"{A917FA84-A3C3-489F-81A6-5B1F9E593B5C}",
  "UpgradeCode":"{26C7B32F-ADFD-4E88-9287-10B33081A485}","Manufacturer":"Crosshair Mira",
  "ARPNOMODIFY":1,"ARPPRODUCTICON":"Mira.ico",
  "DefaultUIFont":"Main","SecureCustomProperties":"STARTMENU;DESKTOP;OLDER;INSTALLDIR",
@@ -72,20 +72,20 @@ table("RegLocator","Signature_ Root Key Name Type","s72 i2 s255 S255 I2",[
 table("AppSearch","Property Signature_","s72 s72",[("PREVIOUSPATH","PreviousPath")],2)
 table("CustomAction","Action Type Source Target","s72 i2 S72 S255",[("RestorePath",51,"INSTALLDIR","[PREVIOUSPATH]")])
 table("FeatureComponents","Feature_ Component_","s38 s72",[("Main",c) for c in ["App","Menu","Desk"]],2)
-table("File","File Component_ FileName FileSize Version Language Attributes Sequence","s72 s72 l255 i4 S72 S20 I2 i2",[("Mira","App","Mira.exe|Crosshair Mira.exe",src.stat().st_size,"0.3.0.14","",512,1)])
+table("File","File Component_ FileName FileSize Version Language Attributes Sequence","s72 s72 l255 i4 S72 S20 I2 i2",[("Mira","App","Mira.exe|Crosshair Mira.exe",src.stat().st_size,"0.3.0.15","",512,1)])
 table("Media","DiskId LastSequence DiskPrompt Cabinet VolumeLabel Source","i2 i4 L64 S255 S32 S72",[(1,1,"","#Mira.cab","","")])
 table("Shortcut","Shortcut Directory_ Name Component_ Target Arguments Description Hotkey Icon_ IconIndex ShowCmd WkDir","s72 s72 l128 s72 s72 S255 L255 I2 S72 I2 I2 S72",[
  (c,d,"Mira|Crosshair Mira",c,"[#Mira]","","Crosshair Mira","","Mira.ico",0,1,"INSTALLDIR") for c,d in [("Menu","ProgramMenuFolder"),("Desk","DesktopFolder")]])
 Path("Icon").mkdir(exist_ok=True)
 Path("Icon/Mira.ico").write_bytes((root/"mira.ico").read_bytes())
 table("Icon","Name Data","s72 v0",[("Mira.ico","Mira.ico")])
-table("Upgrade","UpgradeCode VersionMin VersionMax Language Attributes Remove ActionProperty","s38 S20 S20 S255 i4 S255 s72",[("{26C7B32F-ADFD-4E88-9287-10B33081A485}","","0.3.14","",1,"","OLDER")],5)
+table("Upgrade","UpgradeCode VersionMin VersionMax Language Attributes Remove ActionProperty","s38 S20 S20 S255 i4 S255 s72",[("{26C7B32F-ADFD-4E88-9287-10B33081A485}","","0.3.15","",1,"","OLDER")],5)
 table("TextStyle","TextStyle FaceName Size Color StyleBits","s72 s32 i2 I4 I2",[("Main","Segoe UI",10,"",0),("Title","Segoe UI",16,"",1)])
 table("Dialog","Dialog HCentering VCentering Width Height Attributes Title Control_First Control_Default Control_Cancel","s72 i2 i2 i2 i2 i4 L128 s50 S50 S50",[
  ("Setup",50,50,365,227,3,"Crosshair Mira Setup","Path","Install","Cancel"),
  ("Browse",50,50,330,247,3,"Choose installation folder","Folders","OK","Cancel")])
 table("Control","Dialog_ Control Type X Y Width Height Attributes Property Text Control_Next Help","s72 s50 s20 i2 i2 i2 i2 i4 S50 L0 S50 L50",[
- ("Setup","Title","Text",18,12,329,25,3,"","{&Title}Crosshair Mira   /   Beta 14","",""),
+ ("Setup","Title","Text",18,12,329,25,3,"","{&Title}Crosshair Mira   /   Beta 15","",""),
  ("Setup","Caption","Text",19,48,325,15,3,"","Installation folder for this Windows account","",""),
  ("Setup","Path","PathEdit",19,65,247,19,3,"INSTALLDIR","","Browse",""),
  ("Setup","Browse","PushButton",272,63,74,22,3,"","Browse...","Desktop",""),

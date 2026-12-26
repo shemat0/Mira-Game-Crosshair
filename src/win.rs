@@ -528,6 +528,7 @@ pub fn start(auto: bool, hidden: bool) {
         let mut pixels = vec![];
         let mut redraw = true;
         let mut mouse = pos2(0., 0.);
+        let mut tracking = false;
         ShowWindow(
             h,
             if auto {
@@ -560,7 +561,7 @@ pub fn start(auto: bool, hidden: bool) {
                 } else {
                     (1020., 804.)
                 };
-                let zoom = if app.choice { 100 } else { app.c.UiZoom };
+                let zoom = if app.choice { 100 } else { app.ui_zoom() };
                 let old_scale = scale;
                 scale = zoom as f32 / 100.
                     * (width as f32 / base_w)
@@ -597,7 +598,7 @@ pub fn start(auto: bool, hidden: bool) {
                     .native_pixels_per_point = Some(scale);
                 let choice = app.choice;
                 let out = ctx.run_ui(input, |ui| app.show(ui));
-                if !choice && zoom != app.c.UiZoom {
+                if !choice && zoom != app.ui_zoom() {
                     PostMessageW(h, WM_APP + 2, 0, 0);
                 }
                 if choice && !app.choice {
@@ -887,11 +888,24 @@ pub fn start(auto: bool, hidden: bool) {
                 let mods = modifiers();
                 redraw = true;
                 match id {
+                    windows_sys::Win32::UI::Controls::WM_MOUSELEAVE => {
+                        tracking = false;
+                        events.push(Event::PointerGone);
+                        continue;
+                    }
                     WM_MOUSEMOVE | WM_LBUTTONDOWN | WM_LBUTTONUP | WM_RBUTTONDOWN
                     | WM_RBUTTONUP => {
                         let pos =
                             pos2((l as i16) as f32 / scale, ((l >> 16) as i16) as f32 / scale);
-                        if id == WM_MOUSEMOVE && mouse == pos {
+                        if id == WM_MOUSEMOVE && !tracking {
+                            let mut track = TRACKMOUSEEVENT {
+                                cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
+                                dwFlags: TME_LEAVE,
+                                hwndTrack: h,
+                                dwHoverTime: 0,
+                            };
+                            tracking = TrackMouseEvent(&mut track) != 0;
+                        } else if id == WM_MOUSEMOVE && mouse == pos {
                             redraw = false;
                             continue;
                         }

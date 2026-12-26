@@ -1,4 +1,4 @@
-# Crosshair Mira 0.3.0-beta.14
+# Crosshair Mira 0.3.0-beta.15
 
 **English** · [Русский](README.ru.md)
 
@@ -45,11 +45,13 @@ Share saves a local .mira file. Choose an unused filename and send the file to s
 
 ### Interface scale and history
 
-The interface defaults to 60% of its previous size. Adjust it from 50% to 100% in Settings, with Ctrl + mouse wheel or Ctrl + plus / minus. Ctrl + 0 restores 60%. Mira remembers your preference. Interface scale has no effect on crosshair size.
+Mira remembers separate interface scales for restored and maximized windows. The defaults are 100% and 65% respectively. Adjust the current scale in Settings, with Ctrl + mouse wheel or Ctrl + plus / minus. Ctrl + 0 resets the current window mode. Interface scale has no effect on crosshair size.
+
+In Simple and Advanced, hover over a parameter name or question mark for 3 seconds. A looping preview demonstrates the setting using the seventh crosshair in Quick shapes.
 
 In the editor, Crosshair size scales all layers together from 1% to 300%. Reset restores 100%. Drag the top or bottom edge of History to change its height.
 
-File, Share and Save are grouped together. Drag the logo to move the window. Close or Alt+F4 in the editor asks whether to exit or hide in the system tray. Change the remembered action under Settings → When closing the window. Click the tray icon to restore Mira or right-click for the exit menu.
+File, Share and Save are grouped together. Drag any empty area to move the restored window. Close or Alt+F4 in the editor asks whether to exit or hide in the system tray. Change the remembered action under Settings → When closing the window. Click the tray icon to restore Mira or right-click for the exit menu.
 
 In My presets, click a tile preview or its name to apply the crosshair. Center camera centers the canvas and adjusts only the preview zoom.
 
@@ -104,5 +106,5 @@ To regenerate the bundled widget, run `.\gamebar\build.ps1` with MSVC x64 and Wi
 
 ### SHA-256
 
-- Crosshair Mira.exe  `1236e9969d22cf899649af42b3ac34c858b473b8a9df8c912711360ea80a8858`
-- CrosshairMira-Setup.msi  `d7a78614ccf36531e65051ed5a96c5f42643e99220ecb4b1c3bc14d38bdba35c`
+- Crosshair Mira.exe  `6ca2467ba40aac64c33ce3add0e46a0ae7bdfec157e8a1d4bba5549e75eddfea`
+- CrosshairMira-Setup.msi  `cbd8ce9efacf9c2a525a508979851b7b139173cb7378ba2e88224d2aa167295d`
