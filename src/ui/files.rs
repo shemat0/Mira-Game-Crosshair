@@ -121,7 +121,17 @@ impl App {
             .as_ref()
             .map(|e| e.Name.as_str())
             .unwrap_or(t("Без имени", "Untitled"));
-        let title = rect(292., 28., (101. + half).min(300.), 34.);
+        let compact = half < 230.;
+        let title = rect(
+            292.,
+            28.,
+            if compact {
+                101. + half
+            } else {
+                (half - 113.).min(300.)
+            },
+            34.,
+        );
         let resp = hit(ui, title);
         ui.painter()
             .rect_filled(title, 6., if resp.hovered() { TILE } else { PANEL });
@@ -138,7 +148,16 @@ impl App {
         {
             action = Some(Action::Copy);
         }
-        let r = rect(title.right() + 7., 28., 77., 34.);
+        let r = rect(
+            if compact {
+                544. + half
+            } else {
+                title.right() + 7.
+            },
+            28.,
+            77.,
+            34.,
+        );
         let menu = hit(ui, r);
         ui.painter()
             .rect_filled(r, 6., if menu.hovered() { ACTIVE } else { TILE });
@@ -193,9 +212,10 @@ impl App {
                 }
             }
         });
+        let share_x = r.right() + 7.;
         if btn(
             ui,
-            rect(672. + half, 28., 126., 34.),
+            rect(share_x, 28., 104., 34.),
             t("Поделиться", "Share"),
             false,
         ) {
@@ -203,7 +223,7 @@ impl App {
         }
         if btn(
             ui,
-            rect(820. + half * 2., 82., 170., 38.),
+            rect(share_x + 111., 28., 94., 34.),
             t("Сохранить", "Save"),
             true,
         ) {

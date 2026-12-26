@@ -1,11 +1,17 @@
 #![allow(unsafe_op_in_unsafe_fn)]
-use crate::{model::Config, ui::App};
+use crate::{
+    model::Config,
+    ui::{App, chrome::Command},
+};
 use egui::{Event, Key, Modifiers, RawInput, pos2, vec2};
 use egui_software_backend::{BufferMutRef, ColorFieldOrder, EguiSoftwareRender};
 use std::{
     mem::{size_of, zeroed},
     ptr::{null, null_mut},
     time::Instant,
+};
+use windows_sys::Win32::UI::Shell::{
+    NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NOTIFYICONDATAW, Shell_NotifyIconW,
 };
 use windows_sys::Win32::{
     Foundation::*,
@@ -260,10 +266,91 @@ unsafe fn overlay(hwnd: HWND, c: &Config, m: Screen, img: &tiny_skia::Pixmap, mo
         SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW,
     );
 }
+const CLOSE_REQUEST: u32 = WM_APP + 3;
+const TRAY_EVENT: u32 = WM_APP + 4;
+const SHELL_RESET: u32 = WM_APP + 5;
+const TRAY_CALLBACK: u32 = WM_APP + 6;
+static TASKBAR: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+
+unsafe fn tray_icon(h: HWND, add: bool) -> bool {
+    let mut icon: NOTIFYICONDATAW = zeroed();
+    icon.cbSize = size_of::<NOTIFYICONDATAW>() as u32;
+    icon.hWnd = h;
+    icon.uID = 1;
+    icon.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
+    icon.uCallbackMessage = TRAY_CALLBACK;
+    icon.hIcon = LoadIconW(GetModuleHandleW(null()), 1usize as _);
+    let tip = wide("Crosshair Mira");
+    icon.szTip[..tip.len()].copy_from_slice(&tip);
+    Shell_NotifyIconW(if add { NIM_ADD } else { NIM_DELETE }, &icon) != 0
+}
+unsafe fn tray_menu(h: HWND, english: bool) -> i32 {
+    let menu = CreatePopupMenu();
+    if menu.is_null() {
+        return 0;
+    }
+    AppendMenuW(
+        menu,
+        MF_STRING,
+        1,
+        wide(if english {
+            "Open Mira"
+        } else {
+            "Открыть Mira"
+        })
+        .as_ptr(),
+    );
+    AppendMenuW(
+        menu,
+        MF_STRING,
+        2,
+        wide(if english { "Exit" } else { "Выйти" }).as_ptr(),
+    );
+    let mut pos = zeroed();
+    GetCursorPos(&mut pos);
+    SetForegroundWindow(h);
+    let cmd = TrackPopupMenu(
+        menu,
+        TPM_RETURNCMD | TPM_RIGHTBUTTON,
+        pos.x,
+        pos.y,
+        0,
+        h,
+        null(),
+    );
+    DestroyMenu(menu);
+    PostMessageW(h, WM_NULL, 0, 0);
+    cmd
+}
 unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     match msg {
+        TRAY_CALLBACK => {
+            PostMessageW(h, TRAY_EVENT, w, l);
+            0
+        }
         WM_CLOSE => {
-            PostQuitMessage(0);
+            PostMessageW(h, CLOSE_REQUEST, 0, 0);
+            0
+        }
+        WM_GETMINMAXINFO if GetWindowLongW(h, GWL_STYLE) as u32 & WS_SYSMENU != 0 => {
+            let mut monitor: MONITORINFO = zeroed();
+            monitor.cbSize = size_of::<MONITORINFO>() as u32;
+            if GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mut monitor) != 0 {
+                let info = &mut *(l as *mut MINMAXINFO);
+                let work = monitor.rcWork;
+                info.ptMaxPosition = POINT {
+                    x: work.left - monitor.rcMonitor.left,
+                    y: work.top - monitor.rcMonitor.top,
+                };
+                info.ptMaxSize = POINT {
+                    x: work.right - work.left,
+                    y: work.bottom - work.top,
+                };
+            }
+            0
+        }
+        m if m != 0 && TASKBAR.get() == Some(&m) => {
+            PostMessageW(h, SHELL_RESET, 0, 0);
             0
         }
         WM_KILLFOCUS | WM_CAPTURECHANGED => {
@@ -353,7 +440,12 @@ fn key(v: usize) -> Option<Key> {
 pub fn start(auto: bool, hidden: bool) {
     unsafe {
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_SYSTEM_AWARE);
-        let mutex = CreateMutexW(null(), 0, wide("Local\\MiraCrosshairApp").as_ptr());
+        let instance = if cfg!(test) {
+            "Local\\MiraCrosshairWindowTest"
+        } else {
+            "Local\\MiraCrosshairApp"
+        };
+        let mutex = CreateMutexW(null(), 0, wide(instance).as_ptr());
         if mutex.is_null() || GetLastError() == ERROR_ALREADY_EXISTS {
             if !auto {
                 let other = FindWindowW(
@@ -380,7 +472,7 @@ pub fn start(auto: bool, hidden: bool) {
             0,
             class.as_ptr(),
             wide("Crosshair Mira • Beta").as_ptr(),
-            WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX,
+            WS_POPUP | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX,
             0,
             0,
             400,
@@ -417,6 +509,8 @@ pub fn start(auto: bool, hidden: bool) {
                 return;
             }
         };
+        TASKBAR.get_or_init(|| RegisterWindowMessageW(wide("TaskbarCreated").as_ptr()));
+        let mut in_tray = false;
         let mut scale = resize(h, app.choice);
         let start = Instant::now();
         let mut backend = None;
@@ -451,7 +545,13 @@ pub fn start(auto: bool, hidden: bool) {
             if app.quit {
                 break;
             }
-            if redraw && !app.moving && IsIconic(h) == 0 {
+            if in_tray && IsWindowVisible(h) != 0 {
+                tray_icon(h, false);
+                in_tray = false;
+                redraw = true;
+            }
+            if redraw && !app.moving && !in_tray && IsIconic(h) == 0 {
+                app.window.maximized = IsZoomed(h) != 0;
                 let mut r: RECT = zeroed();
                 GetClientRect(h, &mut r);
                 let (width, height) = (r.right.max(1), r.bottom.max(1));
@@ -539,7 +639,7 @@ pub fn start(auto: bool, hidden: bool) {
                 if delay < 5000 {
                     SetTimer(h, 1, delay.max(15) as u32, None);
                 }
-            } else if IsIconic(h) != 0 && backend.is_some() {
+            } else if (in_tray || IsIconic(h) != 0) && backend.is_some() {
                 app.free_ui();
                 backend = None;
                 pixels = Vec::new();
@@ -550,6 +650,54 @@ pub fn start(auto: bool, hidden: bool) {
             redraw = false;
             if app.quit {
                 break;
+            }
+            if let Some(cmd) = app.window.command.take() {
+                match cmd {
+                    Command::Minimize => {
+                        ShowWindow(h, SW_MINIMIZE);
+                    }
+                    Command::ToggleSize => {
+                        ShowWindow(
+                            h,
+                            if IsZoomed(h) != 0 {
+                                SW_RESTORE
+                            } else {
+                                SW_MAXIMIZE
+                            },
+                        );
+                    }
+                    Command::Drag => {
+                        ReleaseCapture();
+                        SendMessageW(
+                            h,
+                            WM_NCLBUTTONDOWN,
+                            HTCAPTION as usize,
+                            GetMessagePos() as isize,
+                        );
+                        events.push(Event::PointerButton {
+                            pos: mouse,
+                            button: egui::PointerButton::Primary,
+                            pressed: false,
+                            modifiers: modifiers(),
+                        });
+                        PostMessageW(h, WM_APP + 2, 0, 0);
+                    }
+                    Command::Tray => {
+                        if !in_tray && tray_icon(h, true) {
+                            app.save();
+                            in_tray = true;
+                            ShowWindow(h, SW_HIDE);
+                            PostMessageW(h, WM_APP + 2, 0, 0);
+                        } else if !in_tray {
+                            app.c.CloseAction = crate::model::CloseAction::Ask;
+                            error(if app.c.English {
+                                "Cannot create the tray icon."
+                            } else {
+                                "Не удалось создать значок в трее."
+                            });
+                        }
+                    }
+                }
             }
             if moving != app.moving {
                 moving = app.moving;
@@ -627,6 +775,43 @@ pub fn start(auto: bool, hidden: bool) {
                 break;
             }
             let (id, v, l) = (msg.message, msg.wParam, msg.lParam);
+            if msg.hwnd == h {
+                match id {
+                    CLOSE_REQUEST => {
+                        if in_tray {
+                            break;
+                        }
+                        if IsIconic(h) != 0 {
+                            ShowWindow(h, SW_RESTORE);
+                        }
+                        app.request_close();
+                        redraw = true;
+                        continue;
+                    }
+                    TRAY_EVENT if in_tray => {
+                        let cmd = match l as u32 {
+                            WM_LBUTTONUP => 1,
+                            WM_RBUTTONUP => tray_menu(h, app.c.English),
+                            _ => 0,
+                        };
+                        if cmd == 2 {
+                            break;
+                        }
+                        if cmd == 1 {
+                            ShowWindow(h, SW_SHOW);
+                            SetForegroundWindow(h);
+                        }
+                        continue;
+                    }
+                    SHELL_RESET if in_tray => {
+                        if !tray_icon(h, true) {
+                            ShowWindow(h, SW_SHOW);
+                        }
+                        continue;
+                    }
+                    _ => {}
+                }
+            }
             if id == WM_TIMER {
                 KillTimer(h, v);
                 if v == 3 {
@@ -795,8 +980,23 @@ pub fn start(auto: bool, hidden: bool) {
         if app.hot != 0 {
             UnregisterHotKey(h, app.hot);
         }
+        if in_tray {
+            tray_icon(h, false);
+        }
         DestroyWindow(ov);
         DestroyWindow(h);
         CloseHandle(mutex);
     }
+}
+
+#[cfg(test)]
+#[test]
+#[ignore = "Interactive desktop test; requires an isolated LOCALAPPDATA"]
+fn desktop_window() {
+    assert!(
+        std::env::var("LOCALAPPDATA")
+            .unwrap()
+            .ends_with("mira-window-test")
+    );
+    start(true, true);
 }

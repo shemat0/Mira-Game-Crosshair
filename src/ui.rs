@@ -8,6 +8,7 @@ use egui::*;
 use image::RgbaImage;
 use std::path::PathBuf;
 use windows_sys::Win32::Foundation::HWND;
+pub(crate) mod chrome;
 mod editor;
 mod files;
 mod history;
@@ -147,6 +148,7 @@ pub struct App {
     pub c: Config,
     pub choice: bool,
     pub quit: bool,
+    pub window: chrome::WindowState,
     pub capture: bool,
     pub moving: bool,
     pub screens: Vec<Screen>,
@@ -208,6 +210,7 @@ impl App {
             c,
             choice: !auto,
             quit: false,
+            window: Default::default(),
             capture: false,
             moving: false,
             screens: win::screens(),
@@ -398,6 +401,7 @@ impl App {
             .rect_filled(viewport.translate(-margin), 0., BG);
         let extra = layers::extra(ui);
         let old_page = (self.tab, self.c.Mode);
+        self.window_buttons(ui);
         if self.choice {
             logo(ui, pos2(162., 39.));
             text(ui, 189., 39., "Crosshair Mira", 16., MINT);
@@ -441,7 +445,7 @@ impl App {
         }
         if btn(
             ui,
-            rect(808. + extra, 26., 182., 38.),
+            rect(808. + extra, 82., 182., 38.),
             if self.c.Visible {
                 tr("●   Прицел включён", "●   Crosshair on")
             } else {
@@ -593,6 +597,7 @@ impl App {
         if self.position.is_some() {
             self.position_window(ui);
         }
+        self.close_dialog(ui);
     }
     fn settings(&mut self, ui: &mut Ui) {
         let dx = layers::extra(ui);
@@ -664,6 +669,7 @@ impl App {
         ) {
             self.zoom_by(0);
         }
+        self.close_settings(ui, dx, 541. + dy * 0.8);
         let rows = [
             (
                 tr("Автозапуск с Windows", "Start with Windows"),
@@ -705,7 +711,7 @@ impl App {
             ),
         ];
         for (i, (a, b)) in rows.iter().enumerate() {
-            let y = 225. + i as f32 * (98. + dy / 4.);
+            let y = 225. + i as f32 * (79. + dy / 5.);
             line(ui, 72., y, 876. + dx);
             let enabled = i != 1 || self.startup != 0;
             text(
@@ -1057,7 +1063,9 @@ impl App {
 fn snapshot(c: &Config) -> Config {
     let mut a = c.clone();
     a.UiZoom = DEFAULT_UI_ZOOM;
+    a.CloseAction = CloseAction::Ask;
     if c.Mode != 4 {
+        a.EditorScale = 100;
         a.Layers.clear();
         a.Active = 0;
     }
@@ -1101,6 +1109,38 @@ mod tests {
             let p = render(&preset(i), None, 1.);
             assert!(p.data().iter().any(|b| *b > 0));
         }
+    }
+    #[test]
+    fn scale_composition() {
+        let image = RgbaImage::from_pixel(4, 4, image::Rgba([255, 255, 255, 255]));
+        let mut c = Config {
+            Mode: 4,
+            ..Default::default()
+        };
+        for x in [-6, 6] {
+            let mut layer = Layer::image("Square".into(), &image);
+            layer.x = x;
+            c.Layers.push(layer);
+        }
+        let original = c.Layers.clone();
+        for (percent, side) in [(100, 16), (300, 48), (50, 8)] {
+            c.EditorScale = percent;
+            let pix = render(&c, None, 1.);
+            assert_eq!(pix.width(), side);
+            for x in 0..side {
+                let on = x < side / 4 || x >= side * 3 / 4;
+                assert_eq!(pix.pixel(x, side / 2).unwrap().alpha() > 0, on);
+            }
+            assert_eq!(c.Layers, original);
+        }
+        c.EditorScale = 999;
+        c.normalize();
+        assert_eq!(c.EditorScale, 300);
+        let xml = quick_xml::se::to_string(&snapshot(&c)).unwrap();
+        assert_eq!(
+            quick_xml::de::from_str::<Config>(&xml).unwrap().EditorScale,
+            300
+        );
     }
     #[test]
     fn render_and_input() {
@@ -1314,6 +1354,33 @@ mod tests {
             keypress!(Key::Y, ctrl);
         }
         assert_eq!(app.c.Layers, renamed);
+        let history_rect = || ctx.memory(|m| m.area_rect(Id::new("edit-history")).unwrap());
+        for delta in [88., -88.] {
+            let before = history_rect();
+            let start = before.center_bottom() - vec2(0., 1.);
+            let end = start + vec2(0., delta);
+            frame(&mut app, vec![Event::PointerMoved(start)], "");
+            for pressed in [true, false] {
+                let pos = if pressed { start } else { end };
+                frame(
+                    &mut app,
+                    vec![Event::PointerButton {
+                        pos,
+                        pressed,
+                        button: PointerButton::Primary,
+                        modifiers: Default::default(),
+                    }],
+                    "",
+                );
+                frame(&mut app, vec![Event::PointerMoved(end)], "");
+            }
+            let after = history_rect();
+            assert!(
+                ((after.height() - before.height()) - delta).abs() < 6.,
+                "{before:?} -> {after:?}"
+            );
+        }
+        assert_eq!(app.c.Layers, renamed);
         click!(982., 45.);
         view_height.set(804);
         view_width.set(1480);
@@ -1340,7 +1407,7 @@ mod tests {
         click!(886., 187.);
         assert_eq!(app.c.UiZoom, 60);
         click!(818., 187.);
-        click!(782., 452.);
+        click!(782., 430.);
         assert!(app.c.English);
         frame(&mut app, vec![], "settings");
         click!(290., 108.);
@@ -1377,7 +1444,7 @@ mod tests {
         view_width.set(1480);
         app.c.English = false;
         frame(&mut app, vec![], "");
-        click!(630., 43.);
+        click!(450., 43.);
         frame(&mut app, vec![], "file-menu");
         keypress!(Key::Escape, Modifiers::NONE);
         keypress!(Key::O, ctrl);
@@ -1430,6 +1497,34 @@ mod tests {
         frame(&mut app, vec![], "tiles");
         click!(150., 510.);
         assert_eq!(app.document.active.as_ref().unwrap().Name, "Mira 4");
+        click!(881., 44.);
+        assert_eq!(app.window.command.take(), Some(chrome::Command::Minimize));
+        click!(924., 44.);
+        assert_eq!(app.window.command.take(), Some(chrome::Command::ToggleSize));
+        click!(968., 44.);
+        assert!(app.window.prompt);
+        frame(&mut app, vec![], "close-dialog");
+        keypress!(Key::Escape, Modifiers::NONE);
+        assert!(!app.window.prompt && !app.quit);
+        click!(510., 44.);
+        assert_eq!(app.tab, 4);
+        click!(720., 580.);
+        assert_eq!(app.c.CloseAction, CloseAction::Tray);
+        app.c.apply(Config::default());
+        app.save();
+        let mut reopened = App::from_dir(std::ptr::null_mut(), true, true, dir.clone()).unwrap();
+        reopened.request_close();
+        assert_eq!(reopened.window.command.take(), Some(chrome::Command::Tray));
+        click!(865., 580.);
+        assert_eq!(app.c.CloseAction, CloseAction::Exit);
+        click!(600., 580.);
+        assert_eq!(app.c.CloseAction, CloseAction::Ask);
+        click!(968., 44.);
+        assert!(app.window.prompt);
+        click!(320., 409.);
+        click!(395., 452.);
+        assert_eq!(app.window.command.take(), Some(chrome::Command::Tray));
+        assert_eq!(app.c.CloseAction, CloseAction::Tray);
         std::fs::remove_dir_all(dir.parent().unwrap()).unwrap();
     }
 }

@@ -137,6 +137,29 @@ impl App {
             8.,
             Color32::from_rgb(19, 22, 27),
         );
+        let x = 440. + dx / 2.;
+        text(
+            ui,
+            x,
+            227.,
+            t("Размер прицела", "Crosshair size"),
+            14.,
+            MUTED,
+        );
+        ui.place(
+            rect(x + 114., 211., 68., 32.),
+            DragValue::new(&mut self.c.EditorScale)
+                .range(1..=300)
+                .suffix("%"),
+        );
+        if btn(
+            ui,
+            rect(x + 188., 211., 48., 32.),
+            t("Сброс", "Reset"),
+            false,
+        ) {
+            self.c.EditorScale = 100;
+        }
         card(ui, rect(30., 202., 194., 555. + dy));
         card(ui, rect(748. + dx, 202., 242., 555.));
         text(
@@ -542,8 +565,10 @@ impl App {
             }
             self.design_view(ui);
         }
+        // Keep the preview texture within egui's 2048 px limit at large output sizes.
+        let preview_scale = (1023. / extent(&self.c)).min(1.);
         if self.preview.as_ref().is_none_or(|(c, _)| c != &self.c) {
-            let pix = self.raster();
+            let pix = render(&self.c, None, preview_scale);
             self.preview = Some((self.c.clone(), texture(ui, &pix)));
         }
         let tex = &self.preview.as_ref().unwrap().1;
@@ -555,7 +580,7 @@ impl App {
                 tex.id(),
                 Rect::from_center_size(
                     board(ui).center() + self.studio.pan,
-                    tex.size_vec2() * self.studio.zoom,
+                    tex.size_vec2() * (self.studio.zoom / preview_scale),
                 ),
                 rect(0., 0., 1., 1.),
                 Color32::WHITE,
@@ -782,7 +807,7 @@ impl App {
         if response.dragged_by(PointerButton::Secondary) {
             self.studio.pan += response.drag_delta();
         }
-        let k = self.studio.zoom;
+        let k = self.studio.zoom * self.c.editor_scale();
         let center = view.center() + self.studio.pan;
         let painter = ui.painter_at(view);
         painter.rect_filled(view, 8., Color32::from_rgb(19, 22, 27));
@@ -850,13 +875,13 @@ impl App {
         .enumerate()
         {
             let r = rect(
-                234. + extra(ui) / 2. + n as f32 * 100.,
+                234. + extra(ui) / 2. + n as f32 * 84.,
                 718. + vertical(ui),
-                95.,
+                80.,
                 34.,
             );
             let clicked = btn(ui, r, "", false);
-            let p = r.center() - vec2(31., 0.);
+            let p = r.center() - vec2(28., 0.);
             let stroke = Stroke::new(1.5f32, MINT);
             match n {
                 0 => {
@@ -887,7 +912,7 @@ impl App {
             }
             text(
                 ui,
-                r.left() + 29.,
+                r.left() + 23.,
                 r.center().y,
                 title.trim_start_matches("+ "),
                 13.,
@@ -903,8 +928,8 @@ impl App {
         }
         if btn(
             ui,
-            rect(636. + extra(ui) / 2., 718. + vertical(ui), 102., 34.),
-            t("Вписать", "Fit"),
+            rect(570. + extra(ui) / 2., 718. + vertical(ui), 168., 34.),
+            t("Отцентровать камеру", "Center camera"),
             false,
         ) {
             self.fit();
@@ -919,7 +944,7 @@ impl App {
         let view = board(ui);
         let p = ui.painter_at(view);
         let layer = &self.c.Layers[self.c.Active];
-        let k = self.studio.zoom;
+        let k = self.studio.zoom * self.c.editor_scale();
         let c = view.center() + self.studio.pan + vec2(layer.x as f32, layer.y as f32) * k;
         let box_rect = Rect::from_center_size(c, layer_half(layer, k) * 2.);
         let blue = Color32::from_rgb(64, 131, 246);
@@ -935,7 +960,8 @@ impl App {
                 p.rect_filled(r, 1., Color32::WHITE);
                 p.rect_stroke(r, 1., Stroke::new(1.0f32, blue), StrokeKind::Inside);
             }
-            let scale = layer.size as f32 / layer.canvas.Width.max(layer.canvas.Height) as f32;
+            let scale = self.c.editor_scale() * layer.size as f32
+                / layer.canvas.Width.max(layer.canvas.Height) as f32;
             let size = format!(
                 "{:.0} × {:.0} px",
                 layer.canvas.Width as f32 * scale,
@@ -963,7 +989,7 @@ impl App {
         ui.painter().text(
             view.right_top() - vec2(14., 25.),
             Align2::RIGHT_CENTER,
-            format!("{:.0}%", k * 100.),
+            format!("{:.0}%", self.studio.zoom * 100.),
             FontId::proportional(13.),
             MUTED,
         );

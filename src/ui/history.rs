@@ -36,6 +36,7 @@ pub(super) struct History {
 
 fn preferences(dst: &mut Config, src: &Config) {
     dst.UiZoom = src.UiZoom;
+    dst.CloseAction = src.CloseAction;
     dst.English = src.English;
     dst.Visible = src.Visible;
     dst.Vk = src.Vk;
@@ -52,6 +53,9 @@ fn change(a: &Config, b: &Config) -> (&'static str, &'static str) {
     }
     if b.Mode != 4 {
         return ("Настройка прицела", "Crosshair settings");
+    }
+    if a.EditorScale != b.EditorScale {
+        return ("Размер прицела", "Crosshair size");
     }
     if a.Layers.len() < b.Layers.len() {
         return ("Добавление слоя", "Add layer");
@@ -263,7 +267,11 @@ impl App {
         }
         if btn(
             ui,
-            rect(548. + layers::extra(ui) / 2., 28., 116., 34.),
+            if layers::extra(ui) < 460. {
+                rect(400. + layers::extra(ui) / 2., 28., 77., 34.)
+            } else {
+                rect(548. + layers::extra(ui) / 2., 28., 116., 34.)
+            },
             t("История", "History"),
             self.history.open,
         ) {
@@ -278,7 +286,10 @@ impl App {
                 .id(Id::new("edit-history"))
                 .open(&mut open)
                 .default_pos(pos2(244., 262.))
-                .resizable(false)
+                .resizable([false, true])
+                .default_height(408.)
+                .min_height(140.)
+                .max_height((ui.ctx().content_rect().height() - 64.).max(140.))
                 .collapsible(false)
                 .show(ui.ctx(), |u| {
                     u.set_width(268.);
@@ -289,13 +300,17 @@ impl App {
                     );
                     u.separator();
                     let area = ScrollArea::vertical()
-                        .max_height(380.)
+                        .auto_shrink([false, false])
+                        .max_height(u.available_height())
                         .scroll_bar_visibility(
                             egui::scroll_area::ScrollBarVisibility::AlwaysVisible,
                         );
                     let area = if history.scroll {
                         area.vertical_scroll_offset(
-                            (cursor as f32 * (32. + u.spacing().item_spacing.y) - 170.).max(0.),
+                            (cursor as f32 * (32. + u.spacing().item_spacing.y)
+                                - u.available_height() / 2.
+                                + 16.)
+                                .max(0.),
                         )
                     } else {
                         area

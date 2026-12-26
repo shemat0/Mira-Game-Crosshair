@@ -1,4 +1,4 @@
-# Crosshair Mira 0.3.0-beta.13
+# Crosshair Mira 0.3.0-beta.14
 
 **English** · [Русский](README.ru.md)
 
@@ -33,7 +33,7 @@ Click the gear at the top center of the editor. Choose English or Russian to swi
 
 - **Simple** offers six quick shapes plus controls for lines, a center dot and a ring.
 - **Advanced** gives inner and outer lines separate lengths, thicknesses, gaps, angles and opacity. Enable separate horizontal and vertical lengths to adjust each axis. Scroll down for more controls.
-- **Editor** combines up to 16 layers. Select a layer on the left. In **Design**, drag to move it or pull a corner to resize it. Use the wheel to zoom, right-drag to pan and **Fit** to restore the full view.
+- **Editor** combines up to 16 layers. Select a layer on the left. In **Design**, drag to move it or pull a corner to resize it. Use the wheel to zoom, right-drag to pan and **Center camera** to restore the full view.
 
 ### Working with presets
 
@@ -47,7 +47,11 @@ Share saves a local .mira file. Choose an unused filename and send the file to s
 
 The interface defaults to 60% of its previous size. Adjust it from 50% to 100% in Settings, with Ctrl + mouse wheel or Ctrl + plus / minus. Ctrl + 0 restores 60%. Mira remembers your preference. Interface scale has no effect on crosshair size.
 
-In My presets, click a tile preview or its name to apply the crosshair. Fit centers the canvas and adjusts only the preview zoom.
+In the editor, Crosshair size scales all layers together from 1% to 300%. Reset restores 100%. Drag the top or bottom edge of History to change its height.
+
+File, Share and Save are grouped together. Drag the logo to move the window. Close or Alt+F4 in the editor asks whether to exit or hide in the system tray. Change the remembered action under Settings → When closing the window. Click the tray icon to restore Mira or right-click for the exit menu.
+
+In My presets, click a tile preview or its name to apply the crosshair. Center camera centers the canvas and adjusts only the preview zoom.
 
 Open **History** and click a step to restore it. Ctrl + Z undoes an edit. Ctrl + Shift + Z or Ctrl + Y redoes it. Delete removes the selected layer. When editing text or numbers, the keys work inside the field. History keeps up to 100 changes per session, fewer for large images. A new edit after undo replaces the later steps.
 
@@ -100,5 +104,5 @@ To regenerate the bundled widget, run `.\gamebar\build.ps1` with MSVC x64 and Wi
 
 ### SHA-256
 
-- Crosshair Mira.exe  `91c3e94061d4752d63ce581006e79144ee3f42d839d7a576193a21b377289c1f`
-- CrosshairMira-Setup.msi  `828f305a725887789c190de26fec78abeb573a225f41fac1ff5955e276b3586f`
+- Crosshair Mira.exe  `1236e9969d22cf899649af42b3ac34c858b473b8a9df8c912711360ea80a8858`
+- CrosshairMira-Setup.msi  `d7a78614ccf36531e65051ed5a96c5f42643e99220ecb4b1c3bc14d38bdba35c`

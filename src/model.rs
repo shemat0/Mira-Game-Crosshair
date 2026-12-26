@@ -4,6 +4,14 @@ use image::RgbaImage;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub enum CloseAction {
+    #[default]
+    Ask,
+    Tray,
+    Exit,
+}
+
 pub const DEFAULT_UI_ZOOM: i32 = 60;
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -152,6 +160,7 @@ pub struct Config {
     pub Mode: i32,
     pub BaseMode: i32,
     pub UiZoom: i32,
+    pub CloseAction: CloseAction,
     pub X: i32,
     pub Y: i32,
     pub Vertical: i32,
@@ -183,6 +192,7 @@ pub struct Config {
     pub Drawing: String,
     pub Picture: String,
     pub Scale: f64,
+    pub EditorScale: i32,
     pub Mods: i32,
     pub Vk: i32,
 }
@@ -215,6 +225,7 @@ impl Default for Config {
             Mode: Default::default(),
             BaseMode: 0,
             UiZoom: DEFAULT_UI_ZOOM,
+            CloseAction: CloseAction::Ask,
             X: Default::default(),
             Y: Default::default(),
             Vertical: 10,
@@ -246,6 +257,7 @@ impl Default for Config {
             Drawing: "".into(),
             Picture: "".into(),
             Scale: 100.0,
+            EditorScale: 100,
             Mods: 3,
             Vk: 72,
         }
@@ -351,8 +363,12 @@ pub fn preset(n: usize) -> Config {
     a
 }
 impl Config {
+    pub fn editor_scale(&self) -> f32 {
+        self.EditorScale.clamp(1, 300) as f32 / 100.
+    }
     pub fn normalize(&mut self) {
         self.UiZoom = self.UiZoom.clamp(50, 100);
+        self.EditorScale = self.EditorScale.clamp(1, 300);
         self.Mode = self.Mode.clamp(0, 4);
         self.Layers.truncate(MAX_LAYERS);
         for layer in &mut self.Layers {
@@ -450,8 +466,10 @@ impl Config {
         if a.Mode < 2 {
             a.Layers = std::mem::take(&mut self.Layers);
             a.Active = self.Active;
+            a.EditorScale = self.EditorScale;
         }
         a.UiZoom = self.UiZoom;
+        a.CloseAction = self.CloseAction;
         a.Monitor = self.Monitor;
         a.X = self.X;
         a.Y = self.Y;

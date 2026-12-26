@@ -315,7 +315,8 @@ pub fn rgba(p: &Pixmap) -> image::RgbaImage {
     })
 }
 pub fn extent(c: &Config) -> f32 {
-    c.Layers
+    let radius = c
+        .Layers
         .iter()
         .filter(|l| l.visible && !l.png.is_empty())
         .map(|l| {
@@ -324,12 +325,15 @@ pub fn extent(c: &Config) -> f32 {
             l.x.abs().max(l.y.abs()) as f32 + r
         })
         .fold(1., f32::max)
-        .ceil()
-        .min(1024.)
+        .ceil();
+    radius * c.editor_scale()
 }
 fn compose(c: &Config, zoom: f32) -> Pixmap {
-    let half = (extent(c) * zoom).ceil().clamp(1., 1024.);
-    let mut out = square(half as i32 * 2);
+    // Max half-width = (512 offset + 1024 / sqrt(2) rotated radius) at 300%.
+    let half = (extent(c) * zoom).ceil().clamp(1., 3711.);
+    let side = half as u32 * 2;
+    let mut out = Pixmap::new(side, side).unwrap();
+    let zoom = zoom * c.editor_scale();
     for l in c
         .Layers
         .iter()
