@@ -415,6 +415,7 @@ impl App {
             self.workshop.refresh = true;
             self.workshop.page = 1;
         }
+        self.workshop.hide();
         self.workshop.rx = None;
         self.tab = tab;
         self.confirm = None;
@@ -637,6 +638,7 @@ impl App {
         if !self.notice.is_empty() {
             text(ui, 32., 777. + dy, &self.notice, 14., MINT);
         }
+        self.workshop.toast(ui);
         if old_page != (self.tab, self.c.Mode) {
             ui.ctx().request_discard("refresh active page");
         }
@@ -1739,20 +1741,20 @@ mod tests {
             assert_eq!(app.tab, 2);
             std::thread::sleep(std::time::Duration::from_secs(5));
             frame(&mut app, vec![], "steam-online");
+            click!(730., 668.);
+            std::thread::sleep(std::time::Duration::from_secs(2));
+            frame(&mut app, vec![], "steam-two");
+            assert_eq!(app.workshop.page, 2);
+            click!(730., 668.);
+            assert_eq!(app.workshop.page, 3);
             click!(643., 103.);
             assert_eq!(app.tab, 3);
             std::thread::sleep(std::time::Duration::from_millis(500));
             frame(&mut app, vec![], "steam-installed");
             click!(150., 397.);
             assert_eq!(app.tab, 0);
-            assert!(
-                app.document
-                    .active
-                    .as_ref()
-                    .unwrap()
-                    .Name
-                    .starts_with("Steam ")
-            );
+            assert!(app.document.active.is_some());
+            frame(&mut app, vec![], "steam-toast");
         }
         std::fs::remove_dir_all(dir.parent().unwrap()).unwrap();
     }

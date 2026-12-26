@@ -1,4 +1,4 @@
-# Crosshair Mira 0.3.0-beta.25
+# Crosshair Mira 0.3.0-beta.26
 
 **English** · [Русский](README.ru.md)
 
@@ -90,9 +90,14 @@ Click **Save preset**, enter a name and click **Save**. Applying a preset keeps 
 
 The beta stores settings and presets in `%LOCALAPPDATA%\CrosshairMira`. On first launch it copies existing data from `%LOCALAPPDATA%\MiraCrosshair` without changing the original files.
 
-## Steam Workshop
+## Crosshair sources
 
-**Available crosshairs** loads the public Crosshair X catalog, search results and thumbnails from Steam using Windows curl. Open an item and subscribe via Steam. Once Steam downloads it, select **Installed via Steam → Refresh → Add**. Mira imports the local crosshairImage.json into a new preset and applies it. Local browsing works offline. Catalog availability depends on the public Steam page format. Unsupported items may fail to import. Mira does not upload your presets or handle Steam credentials.
+In **Available crosshairs**, choose Steam Workshop or mod.io.
+
+- **Steam Workshop** loads the public catalog via Windows curl. Search by name, combine one style and one game, and sort by trend, date or subscriptions. Use the controls at the bottom to jump to any page. Subscribe via Steam, then use **Installed via Steam → Add** to save and apply the downloaded item. Local browsing works offline. If Steam has not delivered the item, check Steam Downloads. For some transparent previews matching the published file size, **As image** imports the preview at up to 48 px. This does not recover the original layer settings.
+- **mod.io** opens the Crosshair X website inside Mira with Microsoft Edge WebView2. Use the site's filters and download a ZIP or JSON file. Click **Add** after downloading or **Import ZIP / JSON** for a file already on disk. A browser fallback is available.
+
+Catalog availability depends on the services and the public Steam page format. Some items may be unsupported. Mira does not upload your local presets.
 
 
 ### Import from Crosshair X
@@ -124,5 +129,5 @@ To regenerate the bundled widget, run `.\gamebar\build.ps1` with MSVC x64 and Wi
 
 ### SHA-256
 
-- Crosshair Mira.exe  `96de3da1efdbeb9f50c5527430a504abcea61f1fe8c7d617383bf7fb9dfd957c`
-- CrosshairMira-Setup.msi  `ea29b0b50098155f9ace129d06ad489c4489727803ae1aecb53ba01c21e301c7`
+- Crosshair Mira.exe  `e7deaaa5973474738952973c32b93078405870c176655b8c8ab1ae3ff1eeeabf`
+- CrosshairMira-Setup.msi  `63dead232654dfb6b0c54af75e0b9136080b9f136da6c02634e8c8f9470a65af`

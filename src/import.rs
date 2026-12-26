@@ -6,7 +6,7 @@ use std::{
 };
 #[path = "import/layers.rs"]
 mod layers;
-mod media;
+pub(crate) mod media;
 pub fn thumbnail(bytes: &[u8]) -> Option<image::RgbaImage> {
     media::decode(bytes, &mut { 4096 * 4096 })
 }

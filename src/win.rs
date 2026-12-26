@@ -68,12 +68,15 @@ pub fn set_startup(n: i32) -> std::io::Result<()> {
     }
 }
 pub fn pick(hwnd: HWND) -> Option<std::path::PathBuf> {
-    choose_file(hwnd, "PNG, JPG, GIF, BMP\0*.png;*.jpg;*.jpeg;*.gif;*.bmp\0")
+    choose_file(
+        hwnd,
+        "PNG, JPG, GIF, BMP, WebP\0*.png;*.jpg;*.jpeg;*.gif;*.bmp;*.webp\0",
+    )
 }
 pub fn pick_preset(hwnd: HWND) -> Option<std::path::PathBuf> {
     choose_file(
         hwnd,
-        "Mira / Crosshair X\0*.mira;*.zip;*.json;*.png;*.gif;*.jpg;*.jpeg;*.bmp\0",
+        "Mira / Crosshair X\0*.mira;*.zip;*.json;*.png;*.gif;*.jpg;*.jpeg;*.bmp;*.webp\0",
     )
 }
 pub fn export_path(hwnd: HWND, name: &str) -> Option<std::path::PathBuf> {
@@ -475,7 +478,7 @@ pub fn start(auto: bool, hidden: bool) {
             0,
             class.as_ptr(),
             wide("Crosshair Mira • Beta").as_ptr(),
-            WS_POPUP | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX,
+            WS_POPUP | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_CLIPCHILDREN,
             0,
             0,
             400,
@@ -860,7 +863,7 @@ pub fn start(auto: bool, hidden: bool) {
                     _ => {}
                 }
             }
-            if id == WM_TIMER {
+            if id == WM_TIMER && msg.hwnd == h {
                 if v == 4 {
                     if ticking {
                         let external = GetForegroundWindow() != h;
@@ -1077,6 +1080,7 @@ pub fn start(auto: bool, hidden: bool) {
         if in_tray {
             tray_icon(h, false);
         }
+        drop(app);
         DestroyWindow(ov);
         DestroyWindow(h);
         CloseHandle(mutex);

@@ -8,7 +8,7 @@ use windows_sys::Win32::{Foundation::SIZE, Graphics::Gdi::*};
 pub(super) fn image_name(name: &str) -> bool {
     matches!(
         name.rsplit_once('.').map(|x| x.1),
-        Some("png" | "gif" | "jpeg" | "jpg" | "bmp")
+        Some("png" | "gif" | "jpeg" | "jpg" | "bmp" | "webp")
     )
 }
 pub(super) fn decode(bytes: &[u8], budget: &mut u64) -> Option<RgbaImage> {
@@ -55,7 +55,7 @@ fn picture(bytes: &[u8], m: &Value, name: String, budget: &mut u64) -> Option<La
     crate::playback::attach(&mut layer, bytes, budget)?;
     Some(layer)
 }
-pub(super) fn standalone(bytes: &[u8]) -> Option<Config> {
+pub(crate) fn standalone(bytes: &[u8]) -> Option<Config> {
     Some(Config {
         Mode: 4,
         Layers: vec![picture(bytes, &Value::Null, "Image".into(), &mut {
@@ -70,6 +70,7 @@ fn payload<'a>(m: &Value, assets: &'a Assets) -> Option<std::borrow::Cow<'a, [u8
         if !matches!(
             header,
             "data:image/png;base64"
+                | "data:image/webp;base64"
                 | "data:image/gif;base64"
                 | "data:image/jpeg;base64"
                 | "data:image/bmp;base64"

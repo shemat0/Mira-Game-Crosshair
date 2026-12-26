@@ -15,6 +15,19 @@ type Local = BTreeMap<u64, PathBuf>;
 #[derive(Default)]
 pub(super) struct Browser {
     pub refresh: bool,
+    pages: usize,
+    count: usize,
+    sort: usize,
+    jump: String,
+    style: &'static str,
+    game: &'static str,
+    modio: bool,
+    web: Option<web::Panel>,
+    web_failed: bool,
+    toast: Option<(String, f64)>,
+    titles: BTreeMap<u64, String>,
+    watch: Option<(u64, String, std::time::Instant)>,
+    next_check: f64,
     query: String,
     pub(super) page: usize,
     local: Local,
@@ -26,11 +39,13 @@ pub(super) struct Item {
     id: u64,
     name: String,
     url: String,
+    file_size: usize,
+    image: Option<Vec<u8>>,
     thumb: Option<TextureHandle>,
 }
 pub(super) enum Event {
-    List(Local, Option<Vec<Item>>),
-    Preview(usize, ColorImage),
+    List(Local, Option<Page>),
+    Preview(usize, ColorImage, Option<Vec<u8>>),
 }
 
 fn installed() -> Local {
@@ -65,14 +80,40 @@ fn installed() -> Local {
             };
             let dir = entry.path();
             if let Ok(_lock) = presets::lock_dir(&dir) {
-                let path = dir.join("crosshairImage.json");
-                if regular(&path) {
+                if let Some(path) = source_file(&dir) {
                     files.insert(id, path);
                 }
             }
         }
     }
     files
+}
+fn source_file(dir: &std::path::Path) -> Option<PathBuf> {
+    let json = dir.join("crosshairImage.json");
+    if regular(&json) {
+        return Some(json);
+    }
+    let mut images = vec![];
+    for file in std::fs::read_dir(dir).ok()?.flatten().take(256) {
+        let path = file.path();
+        if !regular(&path) {
+            continue;
+        }
+        let name = file.file_name().to_string_lossy().to_ascii_lowercase();
+        if name.ends_with(".json") && name != "manifest.json" {
+            return Some(path);
+        }
+        if name.ends_with(".zip")
+            || ["png", "jpg", "jpeg", "bmp", "webp", "gif"].contains(&name.rsplit('.').next()?)
+        {
+            images.push(path)
+        }
+    }
+    images.sort_by_key(|p| {
+        p.file_stem()
+            .is_some_and(|s| s.eq_ignore_ascii_case("preview"))
+    });
+    images.into_iter().next()
 }
 fn regular(p: &std::path::Path) -> bool {
     p.symlink_metadata().is_ok_and(|m| {
@@ -82,7 +123,10 @@ fn regular(p: &std::path::Path) -> bool {
 fn local_preview(path: &std::path::Path) -> Option<Vec<u8>> {
     let dir = path.parent()?;
     let _lock = presets::lock_dir(dir).ok()?;
-    let p = dir.join("preview.png");
+    let mut p = dir.join("preview.png");
+    if !regular(&p) {
+        p = path.to_owned()
+    }
     if !regular(&p) {
         return None;
     }
@@ -117,7 +161,14 @@ fn fetch(url: &str) -> Option<Vec<u8>> {
 fn open(url: &str) {
     use windows_sys::Win32::UI::Shell::ShellExecuteW;
     let steam = format!("steam://openurl/{url}");
-    for target in [steam.as_str(), url] {
+    for target in [
+        if url.starts_with("https://steamcommunity.com/") {
+            steam.as_str()
+        } else {
+            url
+        },
+        url,
+    ] {
         let w: Vec<_> = target.encode_utf16().chain([0]).collect();
         unsafe {
             let result = ShellExecuteW(
@@ -134,50 +185,115 @@ fn open(url: &str) {
         }
     }
 }
-fn catalog(html: &str) -> Vec<Item> {
-    let mut items = Vec::new();
-    for part in html.split(DETAILS).skip(1) {
-        let Some((id, body)) = part.split_once('"') else {
-            continue;
-        };
-        let Ok(id) = id.parse::<u64>() else { continue };
-        let Some((body, _)) = body.split_once("</a>") else {
-            continue;
-        };
-        let Some((_, img)) = body.split_once("<img ") else {
-            continue;
-        };
-        let attr = |key: &str| img.split_once(key)?.1.split_once('"').map(|x| x.0);
-        let Some(url) = attr("src=\"") else { continue };
-        if !url.starts_with(CDN) || url.len() > 1024 || items.iter().any(|i: &Item| i.id == id) {
+
+mod web;
+const STYLES: &[&str] = &[
+    "Funny",
+    "Minimalistic",
+    "Tactical",
+    "Experimental",
+    "Animated",
+    "Utility",
+    "Educational",
+    "Anime",
+];
+const GAMES: &[&str] = &[
+    "Rust",
+    "Fortnite",
+    "Apex Legends",
+    "Counter-Strike",
+    "Grand Theft Auto V",
+    "Valorant",
+    "Call of Duty",
+    "Rainbow Six Siege",
+    "Hunt: Showdown",
+    "L4D2",
+    "Minecraft",
+    "Destiny 2",
+    "PUBG",
+    "DayZ",
+    "TF2",
+];
+pub(super) struct Page {
+    items: Vec<Item>,
+    pages: usize,
+    count: usize,
+}
+fn catalog(html: &str) -> Option<Page> {
+    use serde_json::Value;
+    let raw = html
+        .split_once("id=\"valve-ssr-data\"")?
+        .1
+        .split_once('>')?
+        .1
+        .split_once("</script>")?
+        .0;
+    let data: Value = serde_json::from_str(raw).ok()?;
+    let queries: Value = serde_json::from_str(data["renderContext"]["queryData"].as_str()?).ok()?;
+    let page = queries["queries"]
+        .as_array()?
+        .iter()
+        .map(|q| &q["state"]["data"])
+        .find(|d| d["current_page"].is_number() && d["results"].is_array())?;
+    let mut items = vec![];
+    for row in page["results"].as_array()?.iter().take(30) {
+        if row["consumer_appid"] != 1366800 || row["banned"] == true {
             continue;
         }
-        let name = attr("alt=\"")
+        let Some(id) = row["publishedfileid"]
+            .as_str()
+            .and_then(|v| v.parse::<u64>().ok())
+        else {
+            continue;
+        };
+        let url = row["preview_url"]
+            .as_str()
+            .filter(|v| v.starts_with(CDN) && v.len() < 1024)
+            .unwrap_or_default()
+            .to_owned();
+        let name = row["title"]
+            .as_str()
             .unwrap_or("")
-            .replace("&quot;", "\"")
-            .replace("&#39;", "'")
-            .replace("&amp;", "&");
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(128)
+            .collect();
+        let file_size = row["file_size"]
+            .as_str()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or_default();
         items.push(Item {
             id,
             name,
-            url: url.replace("&amp;", "&"),
+            url,
+            file_size,
+            image: None,
             thumb: None,
         });
-        if items.len() == 30 {
-            break;
-        }
     }
-    items
+    Some(Page {
+        items,
+        pages: page["total_pages"].as_u64()?.clamp(1, 100000) as _,
+        count: page["total_count"].as_u64()? as _,
+    })
 }
-fn online(page: usize, query: &str) -> Option<Vec<Item>> {
-    let search: String = query.trim().bytes().map(|b| format!("%{b:02X}")).collect();
-    let bytes = fetch(&format!("{BROWSE}&p={page}&searchtext={search}"))?;
-    let html = std::str::from_utf8(&bytes).ok()?;
-    let items = catalog(html);
-    if items.is_empty() && !html.contains(r#"\"total\":0"#) {
-        return None;
+fn encoded(s: &str) -> String {
+    s.trim().bytes().map(|b| format!("%{b:02X}")).collect()
+}
+fn online(page: usize, query: &str, sort: usize, tags: [&str; 2]) -> Option<Page> {
+    let mut url = format!(
+        "{}&p={page}&searchtext={}",
+        BROWSE.replace(
+            "=trend",
+            ["=trend", "=mostrecent", "=totaluniquesubscribers"][sort]
+        ),
+        encoded(query)
+    );
+    for tag in tags.into_iter().filter(|v| !v.is_empty()) {
+        url.push_str(&format!("&requiredtags%5B%5D={}", encoded(tag)))
     }
-    Some(items)
+    let bytes = fetch(&url)?;
+    catalog(std::str::from_utf8(&bytes).ok()?)
 }
 impl Browser {
     fn load(&mut self, local_only: bool) {
@@ -188,12 +304,17 @@ impl Browser {
         self.rx = Some(rx);
         let page = self.page.max(1);
         self.page = page;
+        self.jump = page.to_string();
         let query = self.query.clone();
+        let tags = [self.style, self.game];
+        let sort = self.sort;
         std::thread::spawn(move || {
             let local = installed();
             let items = if local_only {
-                Some(
-                    local
+                Some(Page {
+                    count: local.len(),
+                    pages: local.len().div_ceil(30).max(1),
+                    items: local
                         .keys()
                         .skip((page - 1) * 30)
                         .take(30)
@@ -201,42 +322,60 @@ impl Browser {
                             id,
                             name: format!("Steam {id}"),
                             url: String::new(),
+                            file_size: 0,
+                            image: None,
                             thumb: None,
                         })
                         .collect(),
-                )
+                })
             } else {
-                online(page, &query)
+                online(page, &query, sort, tags)
             };
             let jobs: Vec<_> = items
                 .iter()
-                .flatten()
-                .map(|i| (i.url.clone(), local.get(&i.id).cloned()))
+                .flat_map(|p| &p.items)
+                .map(|i| (i.url.clone(), local.get(&i.id).cloned(), i.file_size))
                 .collect();
             if tx.send(Event::List(local, items)).is_err() {
                 return;
             }
-            for (i, (url, path)) in jobs.into_iter().enumerate() {
-                let bytes = path
-                    .and_then(|p| local_preview(&p))
-                    .or_else(|| (!url.is_empty()).then(|| fetch(&url)).flatten());
-                if let Some(im) = bytes.and_then(|b| crate::import::thumbnail(&b)) {
-                    let im = if im.width().max(im.height()) > 160 {
-                        image::DynamicImage::ImageRgba8(im)
-                            .thumbnail(160, 160)
-                            .into_rgba8()
-                    } else {
-                        im
-                    };
-                    let color = ColorImage::from_rgba_unmultiplied(
-                        [im.width() as _, im.height() as _],
-                        &im,
-                    );
-                    if tx.send(Event::Preview(i, color)).is_err() {
-                        return;
-                    }
+            std::thread::scope(|scope| {
+                for n in 0..3 {
+                    let tx = &tx;
+                    let jobs = &jobs;
+                    scope.spawn(move || {
+                        for (i, (url, path, size)) in jobs.iter().enumerate().skip(n).step_by(3) {
+                            let bytes = path
+                                .as_deref()
+                                .and_then(local_preview)
+                                .or_else(|| (!url.is_empty()).then(|| fetch(url)).flatten());
+                            if let Some(bytes) = bytes
+                                && let Some(im) = crate::import::thumbnail(&bytes)
+                            {
+                                let source = (path.is_none()
+                                    && *size == bytes.len()
+                                    && bytes.len() <= 1024 * 1024
+                                    && im.pixels().any(|p| p[3] == 0))
+                                .then_some(bytes);
+                                let im = if im.width().max(im.height()) > 160 {
+                                    image::DynamicImage::ImageRgba8(im)
+                                        .thumbnail(160, 160)
+                                        .into_rgba8()
+                                } else {
+                                    im
+                                };
+                                let color = ColorImage::from_rgba_unmultiplied(
+                                    [im.width() as _, im.height() as _],
+                                    &im,
+                                );
+                                if tx.send(Event::Preview(i, color, source)).is_err() {
+                                    return;
+                                }
+                            }
+                        }
+                    });
                 }
-            }
+            });
         });
     }
     fn poll(&mut self, ui: &Ui) {
@@ -245,9 +384,26 @@ impl Browser {
                 Ok(Event::List(local, items)) => {
                     self.local = local;
                     self.failed = items.is_none();
-                    self.items = items.unwrap_or_default();
+                    if let Some(page) = items {
+                        self.pages = page.pages;
+                        self.count = page.count;
+                        self.items = page.items;
+                        for i in &mut self.items {
+                            if i.url.is_empty() {
+                                if let Some(name) = self.titles.get(&i.id) {
+                                    i.name = name.clone()
+                                }
+                            } else {
+                                self.titles.insert(i.id, i.name.clone());
+                            }
+                        }
+                    } else {
+                        self.pages = 1;
+                        self.count = 0;
+                    }
                 }
-                Ok(Event::Preview(i, color)) => {
+                Ok(Event::Preview(i, color, source)) => {
+                    self.items[i].image = source;
                     self.items[i].thumb = Some(ui.ctx().load_texture(
                         "steam",
                         color,
@@ -264,88 +420,381 @@ impl Browser {
     }
 }
 
+impl Browser {
+    pub(super) fn hide(&mut self) {
+        self.items.clear();
+        if let Some(w) = &mut self.web {
+            w.hide()
+        }
+    }
+    pub(super) fn toast(&mut self, ui: &Ui) {
+        if let Some((msg, end)) = &self.toast {
+            if ui.input(|i| i.time) >= *end {
+                self.toast = None;
+                return;
+            }
+            let painter = ui.ctx().layer_painter(LayerId::new(
+                Order::Tooltip,
+                Id::new("workshop_notification"),
+            ));
+            let rect =
+                Rect::from_center_size(pos2(ui.max_rect().center().x, 103.), vec2(520., 42.));
+            painter.rect_filled(rect, 8., ACTIVE);
+            painter.rect_stroke(rect, 8., Stroke::new(1f32, MINT), StrokeKind::Inside);
+            painter.text(
+                rect.center(),
+                Align2::CENTER_CENTER,
+                msg,
+                FontId::proportional(15.),
+                WHITE,
+            );
+            ui.ctx().request_repaint_after(Duration::from_millis(150));
+        }
+    }
+}
+fn safe_name(name: &str, id: u64) -> String {
+    let clean: String = name
+        .chars()
+        .filter(|c| {
+            c.is_ascii_alphanumeric() || matches!(c, 'А'..='я' | 'ё' | 'Ё' | ' ' | '_' | '-')
+        })
+        .take(36)
+        .collect();
+    if presets::valid(clean.trim()) {
+        clean.trim().into()
+    } else {
+        format!("Steam {id}")
+    }
+}
 impl App {
     pub(super) fn workshop(&mut self, ui: &mut Ui) {
         let local = self.tab == 3;
         let en = self.c.English;
         let t = |r, e| l(en, r, e);
         let (dx, dy) = (layers::extra(ui), layers::vertical(ui));
+        let now = ui.input(|i| i.time);
         let b = &mut self.workshop;
-        if b.refresh {
-            b.load(local)
-        }
-        b.poll(ui);
-        text(ui, 56., 174., "Steam Workshop", 22., WHITE);
+        let mut reload = false;
         if !local {
+            text(ui, 52., 162., t("ИСТОЧНИК", "SOURCE"), 13., MUTED);
+            for (i, label) in [t("Мастерская Steam", "Steam Workshop"), "mod.io"]
+                .iter()
+                .enumerate()
+            {
+                if btn(
+                    ui,
+                    rect(50., 180. + i as f32 * 39., 188., 34.),
+                    label,
+                    b.modio == (i == 1),
+                ) && b.modio != (i == 1)
+                {
+                    b.modio = i == 1;
+                    b.refresh = true;
+                    b.page = 1;
+                    b.rx = None;
+                    b.hide();
+                    b.web_failed = false;
+                }
+            }
+            if b.modio {
+                if b.web.is_none() && !b.web_failed {
+                    b.web = web::Panel::new(self.hwnd);
+                    b.web_failed = b.web.is_none()
+                }
+                if btn(
+                    ui,
+                    rect(50., 276., 188., 34.),
+                    t("Открыть в браузере", "Open in browser"),
+                    false,
+                ) {
+                    open(web::URL)
+                }
+                if btn(
+                    ui,
+                    rect(50., 317., 188., 34.),
+                    t("Импорт ZIP / JSON", "Import ZIP / JSON"),
+                    false,
+                ) {
+                    self.import_file();
+                    self.added(now);
+                    return;
+                }
+                if let Some(w) = &mut b.web {
+                    if btn(ui, rect(50., 380., 90., 32.), t("Назад", "Back"), false) {
+                        let _ = w.view.go_back();
+                    }
+                    if btn(
+                        ui,
+                        rect(146., 380., 92., 32.),
+                        t("Обновить", "Reload"),
+                        false,
+                    ) {
+                        let _ = w.view.reload();
+                    }
+                    if btn(
+                        ui,
+                        rect(50., 420., 188., 32.),
+                        t("Каталог Crosshair X", "Crosshair X catalog"),
+                        false,
+                    ) {
+                        let _ = w.view.load_url(web::URL);
+                    }
+                    if let Ok(path) = w.done.try_recv() {
+                        w.pending = path;
+                        self.notice = if w.pending.is_some() {
+                            t("Файл скачан. Нажмите «Добавить».", "Downloaded. Click Add.")
+                        } else {
+                            t("Загрузка не завершена", "Download failed")
+                        }
+                        .into();
+                    }
+                    if let Some(path) = w.pending.clone() {
+                        text(
+                            ui,
+                            50.,
+                            483.,
+                            &path
+                                .file_name()
+                                .unwrap_or_default()
+                                .to_string_lossy()
+                                .chars()
+                                .take(23)
+                                .collect::<String>(),
+                            13.,
+                            WHITE,
+                        );
+                        if btn(
+                            ui,
+                            rect(50., 502., 188., 36.),
+                            t("+  Добавить", "+  Add"),
+                            true,
+                        ) {
+                            if !regular(&path) {
+                                self.notice = t(
+                                    "Файл отсутствует или больше 16 МиБ",
+                                    "File missing or over 16 MiB",
+                                )
+                                .into();
+                                return;
+                            }
+                            self.import_path(&path);
+                            if self.tab == 0 {
+                                self.workshop.web.as_mut().unwrap().pending = None;
+                                self.added(now)
+                            }
+                            return;
+                        }
+                    }
+                    w.layout(
+                        ui,
+                        rect(256., 149., 720. + dx, 540. + dy),
+                        !self.window.prompt,
+                    );
+                    ui.ctx().request_repaint_after(Duration::from_millis(500));
+                } else {
+                    center(
+                        ui,
+                        rect(255., 360., 720. + dx, 42.),
+                        t(
+                            "WebView2 недоступен. Откройте каталог в браузере.",
+                            "WebView2 unavailable. Open the catalog in your browser.",
+                        ),
+                        16.,
+                        WHITE,
+                    );
+                }
+                return;
+            }
+            let mut side =
+                ui.new_child(UiBuilder::new().max_rect(rect(50., 267., 191., 373. + dy)));
+            ScrollArea::vertical()
+                .id_salt("steam-tags")
+                .show(&mut side, |u| {
+                    for (label, list, selected) in [
+                        (t("СТИЛЬ", "STYLE"), STYLES, &mut b.style),
+                        (t("ИГРА", "GAME"), GAMES, &mut b.game),
+                    ] {
+                        u.label(RichText::new(label).size(13.).color(MUTED));
+                        for &tag in list {
+                            let active = *selected == tag;
+                            let (r, response) =
+                                u.allocate_exact_size(vec2(176., 24.), Sense::click());
+                            let color = if active { MINT } else { WHITE };
+                            if active || response.hovered() {
+                                u.painter()
+                                    .rect_filled(r, 5., if active { ACTIVE } else { TILE });
+                            }
+                            let mark = pos2(r.left() + 11., r.center().y);
+                            u.painter().circle_stroke(
+                                mark,
+                                5.,
+                                Stroke::new(1f32, if active { MINT } else { MUTED }),
+                            );
+                            if active {
+                                u.painter().circle_filled(mark, 3., MINT);
+                            }
+                            text(u, r.left() + 25., r.center().y, tag, 14., color);
+                            if response.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+                                *selected = if active { "" } else { tag };
+                                reload = true;
+                            }
+                        }
+                        u.add_space(10.);
+                    }
+                });
+            if btn(
+                ui,
+                rect(50., 652. + dy, 188., 34.),
+                t("Сбросить фильтры", "Reset filters"),
+                false,
+            ) {
+                b.style = "";
+                b.game = "";
+                b.query.clear();
+                b.sort = 0;
+                reload = true;
+            }
             let search = ui.place(
-                rect(249., 157., 208., 34.),
+                rect(262., 155., 228., 34.),
                 TextEdit::singleline(&mut b.query)
                     .char_limit(64)
                     .hint_text(t("Поиск по названию", "Search by title")),
             );
-            if btn(ui, rect(464., 157., 78., 34.), t("Найти", "Search"), false)
+            if btn(ui, rect(496., 155., 78., 34.), t("Найти", "Search"), false)
                 || (search.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)))
             {
+                reload = true
+            }
+            for (i, name) in [
+                t("В тренде", "Trending"),
+                t("Новые", "Newest"),
+                t("По подпискам", "Subscribers"),
+            ]
+            .iter()
+            .enumerate()
+            {
+                if btn(
+                    ui,
+                    rect(586. + i as f32 * 126., 155., 120., 34.),
+                    name,
+                    b.sort == i,
+                ) {
+                    b.sort = i;
+                    reload = true
+                }
+            }
+            if reload {
                 b.page = 1;
-                b.load(false)
+                b.refresh = true;
             }
         } else {
+            text(ui, 56., 174., "Steam Workshop", 22., WHITE);
+            if btn(
+                ui,
+                rect(260., 157., 110., 34.),
+                t("Обновить", "Refresh"),
+                false,
+            ) {
+                b.refresh = true;
+            }
+            if btn(
+                ui,
+                rect(380., 157., 155., 34.),
+                t("Загрузки Steam", "Downloads"),
+                false,
+            ) {
+                open("steam://open/downloads")
+            }
+        }
+        if b.refresh {
+            b.load(local)
+        }
+        b.poll(ui);
+        if let Some((id, name, start)) = b.watch.clone() {
+            if now >= b.next_check {
+                b.next_check = now + 3.;
+                if installed().contains_key(&id) {
+                    b.watch = None;
+                    b.load(local);
+                    self.notice = format!(
+                        "{} · {}",
+                        name,
+                        t("Загружено в Steam", "Downloaded by Steam")
+                    );
+                } else if start.elapsed().as_secs() > 180 {
+                    b.watch = None;
+                    self.notice = t(
+                        "Файл ещё не найден. Проверьте загрузки Steam.",
+                        "File not found yet. Check Steam downloads.",
+                    )
+                    .into();
+                }
+            }
+            ui.ctx().request_repaint_after(Duration::from_secs(1));
+        }
+        let left = if local { 56. } else { 262. };
+        let width = 958. + dx - left;
+        let status = if local {
+            format!("{}  ·  {}", t("Установлено", "Installed"), b.count)
+        } else {
+            format!(
+                "{}  ·  {}    {}   {}",
+                t("Найдено", "Results"),
+                b.count,
+                b.style,
+                b.game
+            )
+        };
+        text(ui, left, 212., &status, 14., MUTED);
+        if let Some((_, name, _)) = &b.watch {
             text(
                 ui,
-                249.,
-                174.,
-                &format!("Crosshair X   ·   {}", b.local.len()),
-                16.,
+                left + 235.,
+                212.,
+                &format!(
+                    "{} · {}",
+                    name.chars().take(20).collect::<String>(),
+                    t("Ожидаем файл Steam…", "Waiting for Steam…")
+                ),
+                14.,
                 MINT,
             );
         }
-        if btn(
-            ui,
-            rect(550., 157., 104., 34.),
-            t("Обновить", "Refresh"),
-            false,
-        ) {
-            b.load(local)
+        let x = left + width / 2. - 200.;
+        let y = 652. + dy;
+        let pages = b.pages.max(1);
+        let mut target = b.page;
+        if b.page > 1 {
+            if btn(ui, rect(x, y, 42., 34.), "<<", false) {
+                target = 1
+            }
+            if btn(ui, rect(x + 48., y, 48., 34.), "<", false) {
+                target = b.page - 1
+            }
         }
-        if btn(
-            ui,
-            rect(662., 157., 122., 34.),
-            t("Открыть Steam", "Open Steam"),
-            false,
-        ) {
-            open(BROWSE)
-        }
-        if b.page > 1 && btn(ui, rect(800., 157., 46., 34.), "<", false) {
-            b.page -= 1;
-            b.load(local)
-        }
-        center(
-            ui,
-            rect(849., 157., 60., 34.),
-            &b.page.to_string(),
-            16.,
-            WHITE,
+        let edit = ui.place(
+            rect(x + 110., y, 75., 34.),
+            TextEdit::singleline(&mut b.jump)
+                .char_limit(6)
+                .horizontal_align(Align::Center),
         );
-        if (if local {
-            b.page * 30 < b.local.len()
-        } else {
-            b.items.len() == 30
-        }) && btn(ui, rect(912., 157., 46., 34.), ">", false)
-        {
-            b.page += 1;
+        if edit.lost_focus() {
+            target = b.jump.parse::<usize>().unwrap_or(b.page).clamp(1, pages);
+            b.jump = target.to_string();
+        }
+        text(ui, x + 200., y + 17., &format!("/ {pages}"), 16., WHITE);
+        if b.page < pages {
+            if btn(ui, rect(x + 296., y, 48., 34.), ">", false) {
+                target = b.page + 1
+            }
+            if btn(ui, rect(x + 350., y, 42., 34.), ">>", false) {
+                target = pages
+            }
+        }
+        if target != b.page {
+            b.page = target;
             b.load(local)
         }
-        text(
-            ui,
-            56.,
-            216.,
-            t(
-                "Подпишитесь на прицел в Steam. После загрузки нажмите «Обновить», затем «Добавить» для сохранения в Mira.",
-                "Subscribe in Steam. Once downloaded, click Refresh, then Add to save and apply in Mira.",
-            ),
-            14.,
-            MUTED,
-        );
         if b.items.is_empty() {
             let message = if b.failed {
                 t(
@@ -364,7 +813,7 @@ impl App {
             };
             center(
                 ui,
-                rect(40., 410. + dy / 2., 940. + dx, 40.),
+                rect(left, 410. + dy / 2., width, 40.),
                 message,
                 16.,
                 WHITE,
@@ -372,17 +821,17 @@ impl App {
             return;
         }
         let mut action = None;
-        let mut child =
-            ui.new_child(UiBuilder::new().max_rect(rect(56., 242., 908. + dx, 444. + dy)));
-        let cols = ((892. + dx) / 210.).floor() as usize;
-        let pitch = (892. + dx) / cols as f32;
+        let mut image_action = None;
+        let mut child = ui.new_child(UiBuilder::new().max_rect(rect(left, 236., width, 403. + dy)));
+        let cols = ((width - 14.) / 210.).floor() as usize;
+        let pitch = (width - 14.) / cols as f32;
         let w = pitch - 10.;
         child.spacing_mut().item_spacing.y = 10.;
         ScrollArea::vertical()
             .id_salt(("steam", local, b.page, &b.query))
             .show_rows(&mut child, 180., b.items.len().div_ceil(cols), |u, rows| {
                 for row in rows {
-                    let (strip, _) = u.allocate_exact_size(vec2(880. + dx, 180.), Sense::hover());
+                    let (strip, _) = u.allocate_exact_size(vec2(width - 25., 180.), Sense::hover());
                     for col in 0..cols {
                         let Some(item) = b.items.get(row * cols + col) else {
                             break;
@@ -397,6 +846,10 @@ impl App {
                             center(u, area, &format!("#{}", item.id), 14., MUTED);
                         }
                         if hit(u, area).clicked() {
+                            if !local {
+                                b.watch =
+                                    Some((item.id, item.name.clone(), std::time::Instant::now()));
+                            }
                             open(&format!("{DETAILS}{}", item.id))
                         }
                         let title = rect(x + 5., y + 106., w - 10., 30.);
@@ -414,25 +867,57 @@ impl App {
                         u.interact(title, u.id().with(item.id), Sense::hover())
                             .on_hover_text(&item.name);
                         let path = b.local.get(&item.id);
+                        let split = path.is_none() && item.image.is_some();
+                        let bw = if split { (w - 22.) / 2. } else { w - 16. };
+                        if split
+                            && btn(
+                                u,
+                                rect(x + 14. + bw, y + 138., bw, 34.),
+                                t("Как фото", "As image"),
+                                true,
+                            )
+                        {
+                            image_action =
+                                Some((safe_name(&item.name, item.id), item.image.clone().unwrap()));
+                        }
                         if btn(
                             u,
-                            rect(x + 8., y + 138., w - 16., 34.),
+                            rect(x + 8., y + 138., bw, 34.),
                             if path.is_some() {
                                 t("+  Добавить", "+  Add")
                             } else {
-                                t("Открыть в Steam", "View on Steam")
+                                if split {
+                                    "Steam"
+                                } else {
+                                    t("Открыть в Steam", "View on Steam")
+                                }
                             },
                             path.is_some(),
                         ) {
                             if let Some(path) = path {
                                 action = Some((item.id, path.clone()))
                             } else {
+                                b.watch =
+                                    Some((item.id, item.name.clone(), std::time::Instant::now()));
                                 open(&format!("{DETAILS}{}", item.id))
                             }
                         }
                     }
                 }
             });
+        if let Some((name, bytes)) = image_action {
+            if let Some(mut style) = crate::import::media::standalone(&bytes) {
+                style.Layers[0].size = style.Layers[0].size.min(48);
+                self.import_batch(
+                    std::path::Path::new("steam.webp"),
+                    vec![Some((name, style))],
+                );
+                self.added(now);
+            } else {
+                self.notice = t("Не удалось импортировать картинку", "Cannot import image").into();
+            }
+            return;
+        }
         if let Some((id, path)) = action {
             let lock = path.parent().and_then(|d| presets::lock_dir(d).ok());
             if lock.is_some()
@@ -440,11 +925,18 @@ impl App {
                 && let Some(mut batch) = presets::import(&path)
             {
                 for (name, _) in batch.iter_mut().flatten() {
-                    if name == "Imported" {
-                        *name = format!("Steam {id}")
+                    if name == "Imported"
+                        || name.eq_ignore_ascii_case("crosshairImage")
+                        || name.eq_ignore_ascii_case("preview")
+                    {
+                        *name = safe_name(
+                            b.titles.get(&id).map(String::as_str).unwrap_or_default(),
+                            id,
+                        )
                     }
                 }
                 self.import_batch(&path, batch);
+                self.added(now);
             } else {
                 self.notice = t(
                     "Не удалось прочитать прицел. Обновите список.",
@@ -454,34 +946,67 @@ impl App {
             }
         }
     }
+
+    fn added(&mut self, now: f64) {
+        if self.tab == 0
+            && let Some(entry) = &self.document.active
+        {
+            self.workshop.toast = Some((
+                format!(
+                    "{}   ·   {}",
+                    l(
+                        self.c.English,
+                        "Прицел добавлен в «Пресеты»",
+                        "Crosshair added to Presets"
+                    ),
+                    entry.Name
+                ),
+                now + 3.5,
+            ));
+        }
+    }
 }
 #[cfg(test)]
 mod tests {
     use super::*;
     #[test]
-    fn only_workshop_ids_and_steam_previews() {
-        let html = format!(r#"<a href="{DETAILS}123"><img src="{CDN}1/a" alt="A &amp; B"/></a>"#);
-        let results = catalog(&format!(
-            "{html}{html}{}{}",
-            html.replace(CDN, "https://invalid/").replace("123", "456"),
-            html.replace("123", "../bad")
-        ));
-        assert_eq!(results.len(), 1);
-        assert_eq!(results[0].name, "A & B");
+    fn short_page_without_preview_keeps_server_page_count() {
+        use serde_json::json;
+        let queries = json!({"queries":[{"state":{"data":{"current_page":2,"total_pages":9,"total_count":251,"results":[{"publishedfileid":"7","consumer_appid":1366800,"title":"Test","preview_url":"https://invalid.example/a"}]}}}]});
+        let data = json!({"renderContext":{"queryData":queries.to_string()}});
+        let page = catalog(&format!(r#"<script id="valve-ssr-data">{data}</script>"#)).unwrap();
+        assert_eq!(page.pages, 9);
+        assert_eq!(page.items.len(), 1);
+        assert!(page.items[0].url.is_empty());
     }
     #[test]
-    #[ignore = "Uses Steam public catalog and local Steam installation"]
+    fn names_and_tags() {
+        assert_eq!(safe_name("../", 0), "Steam 0");
+        assert_eq!(safe_name("SPRITE", 1), "SPRITE");
+        assert_eq!(encoded("A B"), "%41%20%42");
+    }
+    #[test]
+    #[ignore = "Live Steam catalog"]
     fn live_workshop() {
-        let list = online(1, "").unwrap();
-        println!("items {}", list.len());
-        assert!(crate::import::thumbnail(&fetch(&list[0].url).unwrap()).is_some());
-        assert_ne!(list[0].id, online(2, "").unwrap()[0].id);
-        assert!(!online(1, "dot").unwrap().is_empty());
-        let local = installed();
-        println!("installed {}", local.len());
-        for path in local.values() {
-            assert!(crate::import::load(path).unwrap()[0].is_some());
-            assert!(crate::import::thumbnail(&local_preview(path).unwrap()).is_some());
+        for n in [1, 2, 3, 10] {
+            let result = online(n, "", 0, ["", ""]).unwrap();
+            println!(
+                "{} of {} count {} items {}",
+                n,
+                result.pages,
+                result.count,
+                result.items.len()
+            );
+            assert!(result.pages > 10 && result.items.len() == 30);
+            if n == 1 {
+                assert!(crate::import::thumbnail(&fetch(&result.items[0].url).unwrap()).is_some())
+            }
+        }
+        let filtered = online(3, "", 1, ["Funny", "Fortnite"]).unwrap();
+        assert!(filtered.pages > 2 && filtered.count < 5000);
+        assert!(!online(1, "dot", 2, ["", ""]).unwrap().items.is_empty());
+        for p in installed().values() {
+            assert!(presets::import(p).unwrap()[0].is_some())
         }
     }
 }
