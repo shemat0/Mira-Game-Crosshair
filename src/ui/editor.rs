@@ -688,7 +688,7 @@ impl App {
         }
     }
 }
-pub(super) fn import(p: &std::path::Path) -> Option<RgbaImage> {
+pub(super) fn import(p: &std::path::Path) -> Option<Layer> {
     if p.metadata().ok()?.len() > 20 * 1024 * 1024 {
         return None;
     }
@@ -708,13 +708,15 @@ pub(super) fn import(p: &std::path::Path) -> Option<RgbaImage> {
     let mut lim = image::Limits::default();
     lim.max_alloc = Some(256_000_000);
     reader.limits(lim);
+    if reader.format() == Some(image::ImageFormat::Gif) {
+        let mut batch = crate::import::load(p)?;
+        return batch.pop()??.1.Layers.pop();
+    }
     let img = reader.decode().ok()?;
-    Some(
-        if w.max(h) > 1024 {
-            img.thumbnail(1024, 1024)
-        } else {
-            img
-        }
-        .into_rgba8(),
-    )
+    let img = if w.max(h) > 1024 {
+        img.thumbnail(1024, 1024)
+    } else {
+        img
+    };
+    Some(Layer::image("Image".into(), &img.into_rgba8()))
 }

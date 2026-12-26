@@ -334,7 +334,7 @@ fn compose(c: &Config, zoom: f32) -> Pixmap {
 pub fn frame_extent(c: &Config, frame: &crate::motion::Frame) -> f32 {
     poses(c, frame).0.ceil() * c.editor_scale()
 }
-type Pose<'a> = (&'a Layer, f32, f32, f32, f32, f32);
+type Pose<'a> = (usize, &'a Layer, f32, f32, f32, f32, f32);
 fn poses<'a>(c: &'a Config, frame: &crate::motion::Frame) -> (f32, Vec<Pose<'a>>) {
     let mut radius = 1f32;
     let mut transforms = vec![];
@@ -353,7 +353,7 @@ fn poses<'a>(c: &'a Config, frame: &crate::motion::Frame) -> (f32, Vec<Pose<'a>>
         let alpha = l.opacity as f32 / 100. * (1. + a * (m.fade as f32 / 100. - 1.));
         let (sn, cs) = angle.to_radians().sin_cos();
         radius = radius.max(x.abs().max(y.abs()) + size * 0.5 * (sn.abs() + cs.abs()));
-        transforms.push((l, x, y, angle, size, alpha));
+        transforms.push((i, l, x, y, angle, size, alpha));
     }
     (radius, transforms)
 }
@@ -363,6 +363,15 @@ pub struct FrameCache {
 }
 impl FrameCache {
     pub fn draw(&mut self, c: &Config, zoom: f32, frame: &crate::motion::Frame) -> Pixmap {
+        self.draw_live(c, zoom, frame, &Default::default())
+    }
+    pub fn draw_live(
+        &mut self,
+        c: &Config,
+        zoom: f32,
+        frame: &crate::motion::Frame,
+        gifs: &crate::playback::Player,
+    ) -> Pixmap {
         let (radius, transforms) = poses(c, frame);
         let half = (radius.ceil() * c.editor_scale() * zoom)
             .ceil()
@@ -371,7 +380,7 @@ impl FrameCache {
         let mut out = Pixmap::new(side, side).unwrap();
         let zoom = zoom * c.editor_scale();
         self.sources.truncate(transforms.len());
-        for (index, (l, x, y, angle, size, alpha)) in transforms.into_iter().enumerate() {
+        for (index, (slot, l, x, y, angle, size, alpha)) in transforms.into_iter().enumerate() {
             if self.sources.get(index).is_none_or(|(key, _)| *key != l.png) {
                 let Some(img) = decode(&l.png) else {
                     self.sources.truncate(index);
@@ -392,6 +401,11 @@ impl FrameCache {
             }
             let Some((_, src)) = self.sources.get(index) else {
                 continue;
+            };
+            let src = if l.gif.is_some() {
+                gifs.frame(slot).unwrap_or(src)
+            } else {
+                src
             };
             let (w, h) = (src.width(), src.height());
             let resized;

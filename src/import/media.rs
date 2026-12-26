@@ -50,18 +50,21 @@ fn scaled(img: RgbaImage, m: &Value, name: String) -> Option<Layer> {
     };
     Some(Layer::image(name, &img))
 }
+fn picture(bytes: &[u8], m: &Value, name: String, budget: &mut u64) -> Option<Layer> {
+    let mut layer = scaled(decode(bytes, budget)?, m, name)?;
+    crate::playback::attach(&mut layer, bytes, budget)?;
+    Some(layer)
+}
 pub(super) fn standalone(bytes: &[u8]) -> Option<Config> {
     Some(Config {
         Mode: 4,
-        Layers: vec![scaled(
-            decode(bytes, &mut { super::PIXELS })?,
-            &Value::Null,
-            "Image".into(),
-        )?],
+        Layers: vec![picture(bytes, &Value::Null, "Image".into(), &mut {
+            super::PIXELS
+        })?],
         ..Default::default()
     })
 }
-pub(super) fn source(m: &Value, assets: &Assets, budget: &mut u64) -> Option<RgbaImage> {
+fn payload<'a>(m: &Value, assets: &'a Assets) -> Option<std::borrow::Cow<'a, [u8]>> {
     let source = m["image"].as_str()?;
     if let Some((header, data)) = source.split_once(',') {
         if !matches!(
@@ -73,26 +76,28 @@ pub(super) fn source(m: &Value, assets: &Assets, budget: &mut u64) -> Option<Rgb
         ) {
             return None;
         }
-        decode(&STANDARD.decode(data).ok()?, budget)
+        Some(std::borrow::Cow::Owned(STANDARD.decode(data).ok()?))
     } else {
         let key = source.to_ascii_lowercase();
         if !image_name(&key) {
             return None;
         }
-        decode(assets.get(&key)?, budget)
+        Some(std::borrow::Cow::Borrowed(assets.get(&key)?))
     }
+}
+pub(super) fn source(m: &Value, assets: &Assets, budget: &mut u64) -> Option<RgbaImage> {
+    decode(&payload(m, assets)?, budget)
 }
 pub(super) fn layer(m: &Value, index: usize, assets: &Assets, budget: &mut u64) -> Option<Layer> {
     let kind = m["type"].as_str()?;
-    let img = match kind {
-        "image" | "draw" => source(m, assets, budget)?,
-        "text" => text(m)?,
-        _ => return None,
-    };
     *budget = budget.checked_sub(1024 * 1024)?;
-    scaled(img, m, format!("{} {}", kind, index + 1))
+    let name = format!("{} {}", kind, index + 1);
+    match kind {
+        "image" | "draw" => picture(&payload(m, assets)?, m, name, budget),
+        "text" => scaled(text(m)?, m, name),
+        _ => None,
+    }
 }
-
 // Draw into an isolated top-down 32-bit DIB. Only installed fonts are used.
 fn text(m: &Value) -> Option<RgbaImage> {
     text_at(m, 1)

@@ -1,4 +1,4 @@
-# Crosshair Mira 0.3.0-beta.22
+# Crosshair Mira 0.3.0-beta.23
 
 **English** · [Русский](README.ru.md)
 
@@ -74,7 +74,9 @@ In **Editor → Design**, click **Sight** below the canvas. Scroll through 36 te
 The toolbar adds editable crosshairs, rectangles, ellipses and triangles. Their properties remain editable after saving. **Snapshot** adds a raster copy of the last Simple or Advanced crosshair. **Paint** opens the selected drawing or image, or adds a new layer above the stack when a geometric layer is selected. **Other layers** shows transparent guides.
 
 **Draw** opens a transparent 65 × 65 canvas. Click **Canvas** to change its dimensions, background, grid or center guides. Each side can be 8–256 pixels, or up to 1024 with **Large canvas** enabled. Keep the drawing centered or scale it to fit. **Undo** also reverses a resize. Zoom up to 8× or 32× on a large canvas. Hold the right mouse button to pan.
-**Image** accepts PNG, JPEG, BMP and the first frame of a GIF, up to 20 MB and 32 megapixels. The app stores a copy up to 1024 pixels on its longest side. Use PNG for transparency.
+**Image** supports PNG, JPEG, BMP and GIF. Use **+ Image** in Editor or import a GIF in Presets. Design offers pause, loop and playback speed from 10 to 400%. By default GIFs loop with original frame delays. Zero delays use 10 ms. Presets embed the source GIF including transparency. Reimport older single-frame copies. Thumbnails are static.
+
+GIF limits are 5 MiB and 600 frames per file, with 24 × 1024² total frame pixels per preset counting the larger of source and output dimensions. Layers are limited to 1024 pixels per side. Playback may skip frames at high speeds or under load to maintain timing.
 
 Preview zoom affects only the editor. **Size** controls the overlay in pixels. Drawings and images can reach 1024 px. For geometric shapes the size follows the longest side, including rotation and outline. The maximum is 10.24 times the original size, rounded to the nearest pixel.
 
@@ -97,7 +99,7 @@ For a single model with repeated image arms, Mira shows Base and adds Source plu
 
 For round glowing dots in Editor, use **Design → Dot diameter** to set the on-screen diameter including crosshair scaling. The layer bounds include glow and padding. Reimport the source ZIP to replace older low-resolution copies.
 
-Simple models open in Advanced mode. Complex geometry, images, drawings and text become separate raster layers in Editor. GIFs use the first frame. Animations and firing effects are omitted. Fonts, outlines, blur and shapes may differ. ZIPs are read in memory without fetching external files. Limits include 16 MiB for input and total decompressed data, 64 JSON files, 16 layers per crosshair, 4096 × 4096 source images, 1024 px per layer and 8 MiB per saved preset. Excessively complex packages may be rejected.
+Simple models open in Advanced mode. Complex geometry, images, drawings and text become separate raster layers in Editor. Embedded GIF image layers play. Crosshair X motion settings and firing effects are not converted automatically. Fonts, outlines, blur and shapes may differ. ZIPs are read in memory without fetching external files. Limits include 16 MiB for input and total decompressed data, 64 JSON files, 16 layers per crosshair, 4096 × 4096 source images, 1024 px per layer and 8 MiB per saved preset. Excessively complex packages may be rejected.
 
 ### Preset files
 
@@ -118,5 +120,5 @@ To regenerate the bundled widget, run `.\gamebar\build.ps1` with MSVC x64 and Wi
 
 ### SHA-256
 
-- Crosshair Mira.exe  `fec98af889799316b53c361df5d51590b907d2bec1a7eb658d2e8540d864660e`
-- CrosshairMira-Setup.msi  `c41be38a6771b23b78bf1d20e112c4d8b624430be3cda40efbfee8232ebe8b45`
+- Crosshair Mira.exe  `b056506ef47e959559a194d2c05e3c12afd1ff7379e4ec133540c02518f27ebb`
+- CrosshairMira-Setup.msi  `23aa19a251697175d46eef4e9fcb19fad1cbde95fa30562a38270ac899bab5f0`

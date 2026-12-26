@@ -3,6 +3,7 @@ use super::*;
 pub(super) struct Studio {
     pub(super) paint: bool,
     animation: bool,
+    gif_revision: u64,
     last_frame: crate::motion::Frame,
     zoom: f32,
     pan: Vec2,
@@ -122,6 +123,24 @@ impl App {
         if self.c.Layers.len() >= MAX_LAYERS {
             self.notice = l(self.c.English, "Максимум 16 слоёв", "Maximum 16 layers").into();
             return;
+        }
+        if layer.gif.is_some() {
+            let mut budget = crate::playback::BUDGET;
+            let mut bytes = 0;
+            for l in self.c.Layers.iter().chain(std::iter::once(&layer)) {
+                bytes += l.media_bytes();
+                if bytes > 8 * 1024 * 1024 - 32768
+                    || crate::playback::validate(l, &mut budget).is_none()
+                {
+                    self.notice = super::l(
+                        self.c.English,
+                        "Превышен лимит GIF или размер пресета",
+                        "GIF or preset size limit exceeded",
+                    )
+                    .into();
+                    return;
+                }
+            }
         }
         self.c.Layers.push(layer);
         self.select_layer(self.c.Layers.len() - 1);
@@ -344,12 +363,21 @@ impl App {
             false,
         ) && let Some(path) = win::pick(self.hwnd)
         {
-            if let Some(im) = super::editor::import(&path) {
-                let mut layer = Layer::image(t("Картинка", "Image").into(), &im);
+            if let Some(mut layer) = super::editor::import(&path) {
+                layer.name = if layer.gif.is_some() {
+                    "GIF"
+                } else {
+                    t("Картинка", "Image")
+                }
+                .into();
                 layer.size = layer.size.min(128);
                 self.add_layer(layer);
             } else {
-                self.notice = t("Не удалось открыть изображение", "Cannot load image").into();
+                self.notice = t(
+                    "Ошибка изображения или превышен лимит GIF",
+                    "Invalid image or GIF limit exceeded",
+                )
+                .into();
             }
         }
         if btn(
@@ -367,7 +395,9 @@ impl App {
             self.add_layer(Layer::image(t("Прицел", "Crosshair").into(), &rgba(&p)));
         }
         let i = self.c.Active;
-        let param = self.c.Layers[i].design.is_some() || self.c.Layers[i].lettering.is_some();
+        let param = self.c.Layers[i].design.is_some()
+            || self.c.Layers[i].lettering.is_some()
+            || self.c.Layers[i].gif.is_some();
         let current = if self.studio.animation {
             2
         } else if self.studio.paint && !param {
@@ -563,7 +593,68 @@ impl App {
                         layer.x = 0;
                         layer.y = 0;
                     }
-                    if let Some(dot) = layer.dot_pixels {
+                    if let Some(g) = &mut layer.gif {
+                        let ended = self.gifs.ended(i);
+                        let x = 764. + dx;
+                        line(ui, x, 516., 206.);
+                        text(
+                            ui,
+                            x,
+                            540.,
+                            t("Воспроизведение GIF", "GIF playback"),
+                            16.,
+                            WHITE,
+                        );
+                        if btn(
+                            ui,
+                            rect(x, 563., 100., 32.),
+                            if g.playing && !ended {
+                                t("Пауза", "Pause")
+                            } else {
+                                t("Играть", "Play")
+                            },
+                            g.playing && !ended,
+                        ) {
+                            if ended {
+                                self.gifs.replay(i);
+                            } else {
+                                g.playing = !g.playing;
+                            }
+                        }
+                        if btn(
+                            ui,
+                            rect(x + 106., 563., 100., 32.),
+                            t("Повтор", "Loop"),
+                            g.looping,
+                        ) {
+                            g.looping = !g.looping;
+                        }
+                        field(
+                            ui,
+                            x,
+                            622.,
+                            t("Скорость", "Speed"),
+                            &mut g.speed,
+                            10..=400,
+                            "%",
+                        );
+                        if btn(
+                            ui,
+                            rect(x + 106., 635., 100., 28.),
+                            t("Сброс", "Reset"),
+                            false,
+                        ) {
+                            g.speed = 100;
+                        }
+                        text(
+                            ui,
+                            x,
+                            692.,
+                            t("100% — исходный темп", "100% = original timing"),
+                            13.,
+                            MUTED,
+                        );
+                    } else if let Some(dot) = layer.dot_pixels {
                         let ratio = dot * output_scale / layer.canvas.Width.max(1) as f32;
                         let mut diameter = ratio * layer.size as f32;
                         text(
@@ -658,28 +749,33 @@ impl App {
             }
         }
         // Keep the preview texture within egui's 2048 px limit at large output sizes.
-        let detail =
-            if self.c.Layers.iter().any(|l| {
-                l.visible && ((l.smooth && l.lettering.is_none()) || l.dot_pixels.is_some())
-            }) {
-                16.
-            } else if self
-                .c
-                .Layers
-                .iter()
-                .any(|l| l.visible && l.lettering.is_some())
-            {
-                4.
-            } else {
-                1.
-            };
+        let detail = if self.c.Layers.iter().any(|l| {
+            l.visible
+                && ((l.smooth && l.lettering.is_none() && l.gif.is_none())
+                    || l.dot_pixels.is_some())
+        }) {
+            16.
+        } else if self
+            .c
+            .Layers
+            .iter()
+            .any(|l| l.visible && l.lettering.is_some())
+        {
+            4.
+        } else {
+            1.
+        };
         let bound = crate::render::frame_extent(&self.c, &self.phase).max(extent(&self.c));
         let preview_scale = (1023. / bound).min(detail);
-        if self.studio.last_frame != self.phase
+        if self.studio.gif_revision != self.gifs.revision
+            || self.studio.last_frame != self.phase
             || self.preview.as_ref().is_none_or(|(c, _)| c != &self.c)
         {
+            self.studio.gif_revision = self.gifs.revision;
             self.studio.last_frame = self.phase;
-            let pix = self.preview_cache.draw(&self.c, preview_scale, &self.phase);
+            let pix = self
+                .preview_cache
+                .draw_live(&self.c, preview_scale, &self.phase, &self.gifs);
             if let Some((c, tex)) = &mut self.preview
                 && *c == self.c
             {

@@ -78,7 +78,9 @@ impl App {
                 t("Импортировано", "Imported"),
                 t("Применён", "Applied")
             );
-            if path
+            if self.c.Mode == 4 && self.c.Layers.iter().any(|l| l.gif.is_some()) {
+                self.notice.push_str(" · GIF");
+            } else if path
                 .extension()
                 .is_some_and(|ext| !ext.eq_ignore_ascii_case("mira"))
             {

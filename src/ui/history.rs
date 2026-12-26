@@ -141,8 +141,9 @@ impl History {
                 change(prev, c)
             };
         }
-        let bytes =
-            c.Drawing.len() + c.Picture.len() + c.Layers.iter().map(|l| l.png.len()).sum::<usize>();
+        let bytes = c.Drawing.len()
+            + c.Picture.len()
+            + c.Layers.iter().map(|l| l.media_bytes()).sum::<usize>();
         self.steps.truncate(self.cursor + 1);
         self.steps.push(Step {
             document: self.document,

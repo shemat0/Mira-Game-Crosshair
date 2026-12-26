@@ -92,7 +92,9 @@ fn check(c: &mut Config) -> io::Result<()> {
         if c.Layers.iter().all(|l| l.png.is_empty()) {
             return Err(invalid());
         }
+        let mut budget = crate::playback::BUDGET;
         for layer in &c.Layers {
+            crate::playback::validate(layer, &mut budget).ok_or_else(invalid)?;
             if !layer.png.is_empty()
                 && decode(&layer.png).ok_or_else(invalid)?.dimensions()
                     != (layer.canvas.Width as u32, layer.canvas.Height as u32)

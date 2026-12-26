@@ -167,6 +167,7 @@ pub struct App {
     lib: Option<Library>,
     confirm: Option<(usize, bool)>,
     preview: Option<(Config, TextureHandle)>,
+    pub gifs: crate::playback::Player,
     pub phase: crate::motion::Frame,
     pub simulate: bool,
     preview_cache: FrameCache,
@@ -232,6 +233,7 @@ impl App {
             lib: None,
             confirm: None,
             preview: None,
+            gifs: Default::default(),
             phase: Default::default(),
             simulate: false,
             preview_cache: Default::default(),
@@ -1215,6 +1217,18 @@ mod tests {
                 .into_iter()
                 .find(|e| e.Name == entry.Name)
                 .unwrap();
+            assert!(app.c.Layers == saved.Style.Layers);
+            for (i, l) in saved.Style.Layers.iter().enumerate() {
+                if l.gif.is_some() {
+                    app.gifs.sync(&saved.Style, 0.);
+                    let first = app.gifs.frame(i).unwrap().clone();
+                    let changed = (1..=600).any(|n| {
+                        app.gifs.tick(&saved.Style, n as f64 * 10.);
+                        app.gifs.frame(i).unwrap().data() != first.data()
+                    });
+                    println!("GIF layer {i}, different frames: {changed}");
+                }
+            }
             let pix = crate::render::render(&app.c, None, 1.);
             assert!(pix.pixels().iter().any(|p| p.alpha() > 0), "{path:?}");
             assert!(
@@ -1696,6 +1710,21 @@ mod tests {
         click!(395., 452.);
         assert_eq!(app.window.command.take(), Some(chrome::Command::Tray));
         assert_eq!(app.c.CloseAction, CloseAction::Tray);
+        let gif_path = dir.join("loop.gif");
+        std::fs::write(&gif_path, crate::playback::tests::sample()).unwrap();
+        let image_layer = editor::import(&gif_path).unwrap();
+        assert!(image_layer.gif.is_some());
+        app.import_path(&gif_path);
+        app.gifs.sync(&app.c, 0.);
+        app.gifs.tick(&app.c, 0.);
+        frame(&mut app, vec![], "");
+        frame(&mut app, vec![], "gif-controls");
+        assert!(app.gifs.tick(&app.c, 40.));
+        frame(&mut app, vec![], "gif-second");
+        click!(807., 577.);
+        assert!(!app.c.Layers[0].gif.as_ref().unwrap().playing);
+        click!(902., 575.);
+        assert!(!app.c.Layers[0].gif.as_ref().unwrap().looping);
         std::fs::remove_dir_all(dir.parent().unwrap()).unwrap();
     }
 }

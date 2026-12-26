@@ -525,6 +525,7 @@ pub fn start(auto: bool, hidden: bool) {
         let mut frames = crate::render::FrameCache::default();
         let mut ticking = false;
         let mut frame_changed = false;
+        let mut gif_revision = 0;
         let animation_clock = Instant::now();
         let bar_path = crate::gamebar::path();
         let mut bridge = None;
@@ -729,18 +730,23 @@ pub fn start(auto: bool, hidden: bool) {
             }
             if !app.choice {
                 let changed = last.as_ref() != Some(&app.c);
+                if changed {
+                    app.gifs
+                        .sync(&app.c, animation_clock.elapsed().as_secs_f64() * 1000.);
+                }
                 let animate = !moving
                     && app.c.Mode == 4
                     && (app.c.Visible || (!in_tray && IsIconic(h) == 0 && app.show_motion()))
-                    && app
-                        .c
-                        .Layers
-                        .iter()
-                        .any(|l| l.visible && l.motion.trigger != 0);
+                    && (app.gifs.running()
+                        || app
+                            .c
+                            .Layers
+                            .iter()
+                            .any(|l| l.visible && l.motion.trigger != 0));
                 if animate != ticking {
                     ticking = animate;
                     if ticking {
-                        SetTimer(h, 4, 30, None);
+                        SetTimer(h, 4, 15, None);
                     } else {
                         KillTimer(h, 4);
                         player = Default::default();
@@ -749,7 +755,8 @@ pub fn start(auto: bool, hidden: bool) {
                         frame_changed = true;
                     }
                 }
-                if changed || frame_changed {
+                if changed || frame_changed || gif_revision != app.gifs.revision {
+                    gif_revision = app.gifs.revision;
                     frame_changed = false;
                     if app.hot == 0 && !app.tried {
                         app.tried = true;
@@ -768,8 +775,10 @@ pub fn start(auto: bool, hidden: bool) {
                         }
                     }
                     let pix = (app.c.Visible || moving).then(|| {
-                        if ticking {
-                            frames.draw(&app.c, 1., &app.phase)
+                        if ticking
+                            || (app.c.Mode == 4 && app.c.Layers.iter().any(|l| l.gif.is_some()))
+                        {
+                            frames.draw_live(&app.c, 1., &app.phase, &app.gifs)
                         } else {
                             app.raster()
                         }
@@ -874,7 +883,10 @@ pub fn start(auto: bool, hidden: bool) {
                             left,
                             right,
                         );
-                        if app.phase != phase {
+                        let gif_changed = app
+                            .gifs
+                            .tick(&app.c, animation_clock.elapsed().as_secs_f64() * 1000.);
+                        if app.phase != phase || gif_changed {
                             app.phase = phase;
                             frame_changed = app.c.Visible;
                             redraw = app.show_motion();

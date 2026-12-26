@@ -325,7 +325,7 @@ pub(super) fn convert(
         .round() as i32)
             .rem_euclid(360);
         layer.opacity = (100.
-            * if layer.smooth {
+            * if layer.smooth && layer.gif.is_none() {
                 1.
             } else {
                 bounded(&m["opacity"], 0., 1., 1.)?
@@ -339,6 +339,7 @@ pub(super) fn convert(
     // reusable source image. Keep the extra views hidden until selected.
     if let [m] = models
         && c.Layers[0].smooth
+        && c.Layers[0].gif.is_none()
     {
         c.Layers[0].name = "Base".into();
         let fire = &m["firingOptions"];

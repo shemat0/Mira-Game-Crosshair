@@ -89,7 +89,7 @@ fn package(bytes: &[u8]) -> Option<Batch> {
     for name in docs {
         let result = parse_with(files.get(&name)?, &files, &mut budget);
         if let Some((_, c)) = &result {
-            total += c.Layers.iter().map(|l| l.png.len()).sum::<usize>();
+            total += c.Layers.iter().map(|l| l.media_bytes()).sum::<usize>();
             if total > 32 * 1024 * 1024 {
                 return None;
             }

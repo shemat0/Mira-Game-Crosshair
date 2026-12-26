@@ -136,6 +136,8 @@ impl Motion {
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Layer {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gif: Option<crate::playback::Gif>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lettering: Option<Lettering>,
     #[serde(default, skip_serializing_if = "Motion::off")]
     pub motion: Motion,
@@ -157,10 +159,14 @@ pub struct Layer {
     pub visible: bool,
 }
 impl Layer {
+    pub fn media_bytes(&self) -> usize {
+        self.png.len() + self.gif.as_ref().map_or(0, |g| g.data.len())
+    }
     pub fn blank(name: String) -> Self {
         Self {
             name,
             design: None,
+            gif: None,
             lettering: None,
             motion: Motion::default(),
             png: String::new(),
@@ -186,6 +192,9 @@ impl Layer {
     }
     pub fn normalize(&mut self) {
         self.motion.normalize();
+        if let Some(g) = &mut self.gif {
+            g.speed = g.speed.clamp(10, 400);
+        }
         if let Some(t) = &mut self.lettering {
             t.normalize();
         }
