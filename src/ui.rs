@@ -1756,8 +1756,8 @@ mod tests {
                 );
                 assert!(!h.is_null());
                 app.hwnd = h;
+                app.workshop.query = std::env::var("MIRA_TEST_QUERY").unwrap_or_default();
                 click!(430., 103.);
-                click!(143., 238.);
                 let mut msg = std::mem::zeroed();
                 for n in 0..500 {
                     while PeekMessageW(&mut msg, std::ptr::null_mut(), 0, 0, PM_REMOVE) != 0 {
@@ -1776,7 +1776,11 @@ mod tests {
                 }
                 assert_eq!(app.tab, 0, "{}", app.notice);
                 let name = &app.document.active.as_ref().unwrap().Name;
-                println!("mod.io import {name}");
+                println!(
+                    "mod.io import {name} · layers={} · GIF={}",
+                    app.c.Layers.len(),
+                    app.c.Layers.iter().any(|l| l.gif.is_some())
+                );
                 assert!(!name.starts_with("Imported"));
                 assert!(
                     Store::open(&dir)
@@ -1794,16 +1798,6 @@ mod tests {
             }
         }
         if std::env::var_os("MIRA_TEST_STEAM").is_some() {
-            click!(430., 103.);
-            assert_eq!(app.tab, 2);
-            std::thread::sleep(std::time::Duration::from_secs(5));
-            frame(&mut app, vec![], "steam-online");
-            click!(730., 668.);
-            std::thread::sleep(std::time::Duration::from_secs(2));
-            frame(&mut app, vec![], "steam-two");
-            assert_eq!(app.workshop.page, 2);
-            click!(730., 668.);
-            assert_eq!(app.workshop.page, 3);
             click!(643., 103.);
             assert_eq!(app.tab, 3);
             std::thread::sleep(std::time::Duration::from_millis(500));

@@ -158,8 +158,6 @@ fn parse(v: serde_json::Value) -> Option<Page> {
             name,
             url,
             id: 0,
-            file_size: 0,
-            image: None,
             thumb: None,
         });
     }

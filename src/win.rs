@@ -23,33 +23,6 @@ use windows_sys::Win32::{
 fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain([0]).collect()
 }
-pub fn copy_workshop_command(h: HWND, id: u64) -> bool {
-    use windows_sys::Win32::System::{DataExchange::*, Memory::*};
-    let data = wide(&format!("download_item 1366800 {id}"));
-    unsafe {
-        let mem = GlobalAlloc(GMEM_MOVEABLE, data.len() * 2);
-        if mem.is_null() {
-            return false;
-        }
-        let dst = GlobalLock(mem) as *mut u16;
-        if dst.is_null() {
-            GlobalFree(mem);
-            return false;
-        }
-        std::ptr::copy_nonoverlapping(data.as_ptr(), dst, data.len());
-        GlobalUnlock(mem);
-        if OpenClipboard(h) == 0 {
-            GlobalFree(mem);
-            return false;
-        }
-        let ok = EmptyClipboard() != 0 && !SetClipboardData(13, mem).is_null();
-        CloseClipboard();
-        if !ok {
-            GlobalFree(mem);
-        }
-        ok
-    }
-}
 pub fn error(msg: &str) {
     unsafe {
         MessageBoxW(

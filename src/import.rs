@@ -118,13 +118,45 @@ fn parse(bytes: &[u8]) -> Option<(String, Config)> {
     parse_with(bytes, &Assets::new(), &mut { PIXELS })
 }
 fn parse_with(bytes: &[u8], assets: &Assets, budget: &mut u64) -> Option<(String, Config)> {
-    let obj: Value =
+    let mut obj: Value =
         serde_json::from_slice(bytes.strip_prefix(&[239, 187, 191]).unwrap_or(bytes)).ok()?;
-    let cleaned = obj["name"].as_str().unwrap_or("").replace(['(', ')'], "");
+    let cleaned = obj["name"]
+        .as_str()
+        .unwrap_or("")
+        .replace(['(', ')', '[', ']'], "");
     let name = Some(cleaned.as_str())
         .filter(|n| valid(n))
         .unwrap_or("Imported");
-    let models = obj.as_array().or_else(|| obj["model"].as_array())?;
+    let models = if obj.is_array() {
+        obj.as_array_mut()?
+    } else {
+        obj.get_mut("model")?.as_array_mut()?
+    };
+    // Crosshair X may store #RRGGBBAA in addition to the shape opacity.
+    for model in models.iter_mut() {
+        for key in ["line", "dot", "outline"] {
+            let Some(shape) = model.get_mut(key) else {
+                continue;
+            };
+            let Some(hex) = shape["color"].as_str() else {
+                continue;
+            };
+            if hex.len() != 9 || !hex.starts_with('#') {
+                continue;
+            }
+            if !hex[1..].bytes().all(|b| b.is_ascii_hexdigit()) {
+                return None;
+            }
+            let alpha = f64::from(u8::from_str_radix(&hex[7..], 16).ok()?) / 255.;
+            let opacity = if shape["opacity"].is_null() {
+                1.
+            } else {
+                number(&shape["opacity"], 0., 1.)?
+            };
+            shape["color"] = Value::from(&hex[..7]);
+            shape["opacity"] = Value::from(opacity * alpha);
+        }
+    }
     let style = if let [m] = models.as_slice() {
         advanced(m).or_else(|| layers::convert(models, assets, budget))?
     } else {
@@ -236,6 +268,18 @@ mod tests {
         assert!(parse(br#"{"model":[{"type":"image"}]}"#).is_none());
         assert!(parse(br#"{"model":[{},{}]}"#).is_none());
         assert!(color(&Value::from("#zzzzzz")).is_none());
+    }
+    #[test]
+    fn rgba_colors_preserve_transparency_and_layer_count() {
+        let model = serde_json::json!({"type":"model","dot":{"shape":"circle","color":"#00000000","diameter":2,"opacity":1},"line":{"color":"#FF408080","opacity":0.5,"shape":"rectangle","visible":["right"],"length":4,"thickness":2},"outline":{"opacity":0}});
+        let obj = serde_json::json!({"name":"Example [Animated]","model":[model,model]});
+        let (name, c) = parse(obj.to_string().as_bytes()).unwrap();
+        assert_eq!(name, "Example Animated");
+        assert_eq!(c.Layers.len(), 2);
+        let img = crate::model::decode(&c.Layers[0].png).unwrap();
+        assert_eq!(img.pixels().map(|p| p[3]).max(), Some(64));
+        assert!(img.pixels().all(|p| p[3] == 0 || p[0] > 0));
+        assert!(parse(obj.to_string().replace("#FF408080", "#FF4080ZZ").as_bytes()).is_none());
     }
     #[test]
     fn static_dot() {

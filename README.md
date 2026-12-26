@@ -1,4 +1,4 @@
-# Crosshair Mira 0.3.0-beta.27
+# Crosshair Mira 0.3.0-beta.28
 
 **English** · [Русский](README.ru.md)
 
@@ -92,10 +92,11 @@ The beta stores settings and presets in `%LOCALAPPDATA%\CrosshairMira`. On first
 
 ## Crosshair sources
 
-In **Available crosshairs**, choose Steam Workshop or mod.io.
+**Available crosshairs** opens the mod.io catalog. Search by name, combine one style and one game, and sort by trend, date or subscriptions. Click **Download** to save and apply the preset. Mira reads public cards and download links via Microsoft Edge WebView2 and checks the ZIP in memory. Use the arrows to browse consecutive pages. Click a preview for the original page or import a local ZIP directly.
 
-- **Steam Workshop** loads the public catalog via Windows curl. Search by name, combine one style and one game, and sort by trend, date or subscriptions. Use the controls at the bottom to jump to any page. **Download** replaces the clipboard with a download_item command for the selected item and opens Steam Console. Press Ctrl+V and Enter there. Mira checks the library and new Workshop log entries for up to 75 seconds while browsing. Steam decides access and may refuse the download. Alternatively, click the preview and subscribe via Steam. Use **Installed via Steam → Add** to save and apply the downloaded item. Local browsing works offline. If Steam has not delivered the item, check Steam Downloads. For some transparent previews matching the published file size, **As image** imports the preview at up to 48 px. This does not recover the original layer settings.
-- **mod.io** uses the same gallery, filters and search. Press **Download** to save and apply a public Crosshair X ZIP. Mira reads public cards and manual download links via Microsoft Edge WebView2, checks the package in memory and imports supported presets without running files. Browse consecutive pages with the arrows. Click a preview for the original page. You can also import an existing ZIP in Presets.
+**Installed via Steam** imports files already on disk. Mira does not initiate Steam downloads or modify the clipboard.
+
+The importer supports #RRGGBB and #RRGGBBAA colors on lines, dots and outlines. Color alpha combines with opacity.
 
 Catalog availability depends on the services and the public page formats. Some items may be unsupported. Mira does not upload your local presets.
 
@@ -129,5 +130,5 @@ To regenerate the bundled widget, run `.\gamebar\build.ps1` with MSVC x64 and Wi
 
 ### SHA-256
 
-- Crosshair Mira.exe  `617d2eaa1d3976caf1d70b77353514720948d26ee90533c972c6c643de0fb161`
-- CrosshairMira-Setup.msi  `5430486e30458381b89e335f89b9447798631514b1f166c032cfca23f231e4f8`
+- Crosshair Mira.exe  `e0caeea5b757fb93d0e9c1b9d605f4caf6d8bf311147e2c22349b64ed4d175e0`
+- CrosshairMira-Setup.msi  `2269e89ebdc4e45f71c1d4a24937580a4b8e576ea71a54b81fe92068cbdb883c`
