@@ -144,7 +144,7 @@ fn serialized(style: &Config) -> io::Result<String> {
 
     Ok(xml)
 }
-pub fn import(path: &Path) -> Option<(String, Config)> {
+pub fn import(path: &Path) -> Option<crate::import::Batch> {
     if !path
         .extension()
         .is_some_and(|ext| ext.eq_ignore_ascii_case("mira"))
@@ -157,7 +157,7 @@ pub fn import(path: &Path) -> Option<(String, Config)> {
         .to_str()
         .filter(|n| valid(n))
         .unwrap_or("Mira");
-    Some((name.into(), style))
+    Some(vec![Some((name.into(), style))])
 }
 pub fn export(path: &Path, style: &Config) -> io::Result<()> {
     if !path

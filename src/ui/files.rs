@@ -17,36 +17,51 @@ enum Action {
 }
 impl App {
     pub(super) fn import_file(&mut self) {
-        let en = self.c.English;
-        let t = |a, b| l(en, a, b);
         let Some(path) = win::pick_preset(self.hwnd) else {
             return;
         };
-        let Some((base, mut style)) = presets::import(&path) else {
+        self.import_path(&path);
+    }
+    pub(super) fn import_path(&mut self, path: &std::path::Path) {
+        let en = self.c.English;
+        let t = |a, b| l(en, a, b);
+        let Some(batch) = presets::import(path) else {
             self.notice = t(
-                "Не удалось открыть MIRA, ZIP или JSON",
-                "Could not open MIRA, ZIP or JSON",
+                "Файл повреждён, небезопасен или превышает лимит",
+                "Invalid, unsafe or oversized file",
             )
             .into();
             return;
         };
-        style.normalize();
-        let result = Store::open(&self.dir).and_then(|store| {
-            for n in 1..=999 {
-                let name = if n == 1 {
-                    base.clone()
-                } else {
-                    format!("{} {}", base.chars().take(32).collect::<String>(), n)
-                };
-                match store.put(&name, &style, None) {
-                    Ok(()) => return Ok(name),
-                    Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
-                    Err(e) => return Err(e),
+        let total = batch.len();
+        let mut imported = 0;
+        let mut first = None;
+        let mut failed = false;
+        for (base, mut style) in batch.into_iter().flatten() {
+            style.normalize();
+            let result = Store::open(&self.dir).and_then(|store| {
+                for n in 1..=999 {
+                    let name = if n == 1 {
+                        base.clone()
+                    } else {
+                        format!("{} {}", base.chars().take(32).collect::<String>(), n)
+                    };
+                    match store.put(&name, &style, None) {
+                        Ok(()) => return Ok(name),
+                        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                        Err(e) => return Err(e),
+                    }
                 }
+                Err(std::io::ErrorKind::AlreadyExists.into())
+            });
+            if let Ok(name) = result {
+                imported += 1;
+                first.get_or_insert((name, style));
+            } else {
+                failed = true;
             }
-            Err(std::io::ErrorKind::AlreadyExists.into())
-        });
-        if let Ok(name) = result {
+        }
+        if let Some((name, style)) = first {
             self.history.open_document();
             self.c.apply(style.clone());
             self.document.active = Some(Entry {
@@ -58,7 +73,24 @@ impl App {
             self.studio = Default::default();
             self.photo = None;
             self.go(0);
-            self.notice = format!("{} {name}", t("Импортирован", "Imported"));
+            self.notice = format!(
+                "{} {imported}/{total} · {} {name}",
+                t("Импортировано", "Imported"),
+                t("Применён", "Applied")
+            );
+            if path
+                .extension()
+                .is_some_and(|ext| !ext.eq_ignore_ascii_case("mira"))
+            {
+                self.notice
+                    .push_str(t(" · Статичный вид", " · Static appearance"));
+            }
+        } else if !failed {
+            self.notice = t(
+                "Нет поддерживаемых прицелов. Проверьте слои и формат изображений.",
+                "No compatible crosshairs. Check layer types and image formats.",
+            )
+            .into();
         } else {
             self.notice = t(
                 "Не удалось сохранить импортированный пресет",

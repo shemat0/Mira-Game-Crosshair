@@ -1167,6 +1167,53 @@ mod tests {
         );
     }
     #[test]
+    #[ignore = "Set MIRA_SAMPLES to a path list of local Crosshair X packages"]
+    fn local_packages() {
+        let dir = std::env::temp_dir()
+            .join(format!(
+                "mira-packages-{}-{}",
+                std::process::id(),
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap()
+                    .as_nanos()
+            ))
+            .join("config");
+        let mut failures = vec![];
+        for path in std::env::split_paths(&std::env::var_os("MIRA_SAMPLES").unwrap()) {
+            let mut app = App::from_dir(std::ptr::null_mut(), false, false, dir.clone()).unwrap();
+            app.import_path(&path);
+            println!(
+                "{:?} {} layers={}",
+                path.file_name(),
+                app.notice,
+                app.c.Layers.len()
+            );
+            let Some(entry) = app.document.active.as_ref() else {
+                failures.push(path);
+                continue;
+            };
+            let saved = Store::open(&dir)
+                .unwrap()
+                .list()
+                .unwrap()
+                .0
+                .Items
+                .Entry
+                .into_iter()
+                .find(|e| e.Name == entry.Name)
+                .unwrap();
+            let pix = crate::render::render(&app.c, None, 1.);
+            assert!(pix.pixels().iter().any(|p| p.alpha() > 0), "{path:?}");
+            assert!(
+                pix.data() == crate::render::render(&saved.Style, None, 1.).data(),
+                "{path:?}"
+            );
+        }
+        assert!(failures.is_empty(), "{failures:?}");
+        std::fs::remove_dir_all(dir.parent().unwrap()).unwrap();
+    }
+    #[test]
     fn render_and_input() {
         use egui_software_backend::*;
         let dir = std::env::temp_dir()
@@ -1489,7 +1536,14 @@ mod tests {
         let share = dir.join("Share.mira");
         presets::export(&share, &snapshot(&app.c)).unwrap();
         assert!(presets::export(&share, &snapshot(&app.c)).is_err());
-        assert_eq!(presets::import(&share).unwrap().1.Layers, app.c.Layers);
+        assert_eq!(
+            presets::import(&share).unwrap()[0]
+                .as_ref()
+                .unwrap()
+                .1
+                .Layers,
+            app.c.Layers
+        );
         keypress!(
             Key::S,
             Modifiers {

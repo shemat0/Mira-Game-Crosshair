@@ -1,4 +1,4 @@
-# Crosshair Mira 0.3.0-beta.18
+# Crosshair Mira 0.3.0-beta.19
 
 **English** · [Русский](README.ru.md)
 
@@ -83,9 +83,9 @@ The beta stores settings and presets in `%LOCALAPPDATA%\CrosshairMira`. On first
 
 ### Import from Crosshair X
 
-Open **Presets** → **Import MIRA / ZIP / JSON** and choose a mod.io ZIP or the JSON of one crosshair. Mira creates a new preset, adds a number for duplicate names and applies it. Save your current design before importing if you want to restore it later.
+Open **Presets** → **Import MIRA / ZIP / JSON** and select a mod.io ZIP, JSON or image (PNG, JPEG, BMP, GIF). Mira saves each supported preset under a unique name and applies the first. Save your current work before importing.
 
-One model opens in Advanced mode. For 2–16 models, Editor creates a separate raster layer with its own offset for each model. You can edit the pixels of each layer. Layers do not retain source shape controls or firing effects. Blur and line shapes may differ. The JSON limit is 256 KiB. ZIP files are read in memory without extraction to disk.
+Simple models open in Advanced mode. Complex geometry, images, drawings and text become separate raster layers in Editor. GIFs use the first frame. Animations and firing effects are omitted. Fonts, outlines, blur and shapes may differ. ZIPs are read in memory without fetching external files. Limits include 16 MiB for input and total decompressed data, 64 JSON files, 16 layers per crosshair, 4096 × 4096 source images, 1024 px per layer and 8 MiB per saved preset. Excessively complex packages may be rejected.
 
 ### Preset files
 
@@ -106,5 +106,5 @@ To regenerate the bundled widget, run `.\gamebar\build.ps1` with MSVC x64 and Wi
 
 ### SHA-256
 
-- Crosshair Mira.exe  `7a30fda082af03a08ae2a34d14556f45fbef8d610bf530b5c17f6c9ad01c5509`
-- CrosshairMira-Setup.msi  `c5f677e7e709e6337a4270bae9d26a03e03e1c765440c5e2bfe1a26cbf597b89`
+- Crosshair Mira.exe  `54cc263516c9e3dfe38a6edf0473774497a705b48b4808be2d9dcbec37a9d18e`
+- CrosshairMira-Setup.msi  `97c3cf6b409597f0759dac6a0b40e9aa39b5594a5ebc955dee1470018e52a8cc`

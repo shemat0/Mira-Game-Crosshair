@@ -71,7 +71,10 @@ pub fn pick(hwnd: HWND) -> Option<std::path::PathBuf> {
     choose_file(hwnd, "PNG, JPG, GIF, BMP\0*.png;*.jpg;*.jpeg;*.gif;*.bmp\0")
 }
 pub fn pick_preset(hwnd: HWND) -> Option<std::path::PathBuf> {
-    choose_file(hwnd, "Mira / Crosshair X\0*.mira;*.zip;*.json\0")
+    choose_file(
+        hwnd,
+        "Mira / Crosshair X\0*.mira;*.zip;*.json;*.png;*.gif;*.jpg;*.jpeg;*.bmp\0",
+    )
 }
 pub fn export_path(hwnd: HWND, name: &str) -> Option<std::path::PathBuf> {
     #[cfg(test)]
@@ -188,7 +191,7 @@ pub fn key_name(vk: i32) -> String {
         }
     }
 }
-unsafe fn info(w: i32, h: i32) -> BITMAPINFO {
+pub(crate) unsafe fn info(w: i32, h: i32) -> BITMAPINFO {
     let mut b: BITMAPINFO = zeroed();
     b.bmiHeader.biSize = size_of::<BITMAPINFOHEADER>() as u32;
     b.bmiHeader.biWidth = w;

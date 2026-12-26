@@ -6,8 +6,15 @@ use std::{
 };
 #[path = "import/layers.rs"]
 mod layers;
-const MAX: u64 = 256 * 1024;
-pub fn load(path: &Path) -> Option<(String, Config)> {
+mod media;
+const MAX: u64 = 16 * 1024 * 1024;
+// Bound work across all JSON files, including repeated references to one image.
+const PIXELS: u64 = 96 * 1024 * 1024;
+const MAX_PRESETS: usize = 64;
+type Assets = std::collections::BTreeMap<String, Vec<u8>>;
+pub type Batch = Vec<Option<(String, Config)>>;
+
+pub fn load(path: &Path) -> Option<Batch> {
     let mut bytes = Vec::new();
     std::fs::File::open(path)
         .ok()?
@@ -17,45 +24,79 @@ pub fn load(path: &Path) -> Option<(String, Config)> {
     if bytes.len() as u64 > MAX {
         return None;
     }
-    if bytes.starts_with(b"PK") {
-        let mut archive = zip::ZipArchive::new(Cursor::new(&bytes)).ok()?;
-        if archive.len() > 16 {
+    if !bytes.starts_with(b"PK") {
+        if image::guess_format(&bytes).is_ok() {
+            let name = path
+                .file_stem()?
+                .to_str()
+                .filter(|n| valid(n))
+                .unwrap_or("Imported");
+            return Some(vec![Some((name.into(), media::standalone(&bytes)?))]);
+        }
+        return Some(vec![parse_with(&bytes, &Assets::new(), &mut { PIXELS })]);
+    }
+    package(&bytes)
+}
+
+fn package(bytes: &[u8]) -> Option<Batch> {
+    let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).ok()?;
+    if archive.len() > 256 {
+        return None;
+    }
+    let mut remaining = MAX;
+    let mut files = Assets::new();
+    let mut docs = vec![];
+    for i in 0..archive.len() {
+        let f = archive.by_index(i).ok()?;
+        let name = f.name().to_ascii_lowercase();
+        if f.enclosed_name().is_none()
+            || f.is_symlink()
+            || name.contains(['\\', ':'])
+            || name.split('/').any(|p| p == "..")
+        {
             return None;
         }
-        let mut data = None;
-        for i in 0..archive.len() {
-            let f = archive.by_index(i).ok()?;
-            if f.enclosed_name().is_none() || f.is_symlink() {
-                return None;
-            }
-            if matches!(
-                f.name(),
-                "crosshairs/" | "manifest.json" | "crosshairs/manifest.json"
-            ) {
-                continue;
-            }
-            let id = f
-                .name()
-                .strip_prefix("crosshairs/")?
-                .strip_suffix(".json")?;
-            if id.is_empty()
-                || !id.bytes().all(|b| b.is_ascii_digit())
-                || data.is_some()
-                || f.size() > MAX
-            {
-                return None;
-            }
-            let mut buf = Vec::new();
-            f.take(MAX + 1).read_to_end(&mut buf).ok()?;
-            if buf.len() as u64 > MAX {
-                return None;
-            }
-            data = Some(buf)
+        if f.is_dir() || name.rsplit('/').next() == Some("manifest.json") {
+            continue;
         }
-        parse(&data?)
-    } else {
-        parse(&bytes)
+        if name.ends_with(".json") {
+            if docs.len() >= MAX_PRESETS {
+                return None;
+            }
+            docs.push(name.clone());
+        } else if !media::image_name(&name) {
+            return None;
+        }
+        if f.size() > remaining {
+            return None;
+        }
+        let mut buf = Vec::new();
+        f.take(remaining + 1).read_to_end(&mut buf).ok()?;
+        remaining = remaining.checked_sub(buf.len() as u64)?;
+        if files.insert(name, buf).is_some() {
+            return None;
+        }
     }
+    if docs.is_empty() && files.len() == 1 {
+        return Some(vec![Some((
+            "Imported".into(),
+            media::standalone(files.values().next()?)?,
+        ))]);
+    }
+    let mut total = 0usize;
+    let mut results = vec![];
+    let mut budget = PIXELS;
+    for name in docs {
+        let result = parse_with(files.get(&name)?, &files, &mut budget);
+        if let Some((_, c)) = &result {
+            total += c.Layers.iter().map(|l| l.png.len()).sum::<usize>();
+            if total > 32 * 1024 * 1024 {
+                return None;
+            }
+        }
+        results.push(result);
+    }
+    (!results.is_empty()).then_some(results)
 }
 fn number(v: &Value, min: f64, max: f64) -> Option<f64> {
     let n = v.as_f64()?;
@@ -69,20 +110,40 @@ fn color(v: &Value) -> Option<String> {
     (s.len() == 7 && s.starts_with('#') && s.bytes().skip(1).all(|b| b.is_ascii_hexdigit()))
         .then(|| s.to_ascii_uppercase())
 }
+#[cfg(test)]
 fn parse(bytes: &[u8]) -> Option<(String, Config)> {
-    let obj: Value = serde_json::from_slice(bytes).ok()?;
+    parse_with(bytes, &Assets::new(), &mut { PIXELS })
+}
+fn parse_with(bytes: &[u8], assets: &Assets, budget: &mut u64) -> Option<(String, Config)> {
+    let obj: Value =
+        serde_json::from_slice(bytes.strip_prefix(&[239, 187, 191]).unwrap_or(bytes)).ok()?;
+    let name = obj["name"]
+        .as_str()
+        .filter(|n| valid(n))
+        .unwrap_or("Imported");
     let models = obj["model"].as_array()?;
-    if models.len() > 1 {
-        let name = obj["name"]
-            .as_str()
-            .filter(|n| valid(n))
-            .unwrap_or("Imported");
-        return Some((name.into(), layers::convert(models)?));
-    }
-    let [m] = models.as_slice() else {
-        return None;
+    let style = if let [m] = models.as_slice() {
+        advanced(m).or_else(|| layers::convert(models, assets, budget))?
+    } else {
+        layers::convert(models, assets, budget)?
     };
-    if m["type"] != "model" || m["layer"]["size"].as_f64() != Some(1.) {
+    Some((name.into(), style))
+}
+
+fn advanced(m: &Value) -> Option<Config> {
+    if m["rotation"].as_f64().unwrap_or(0.) != 0.
+        || m["opacity"].as_f64().unwrap_or(1.) != 1.
+        || !layers::geometry(m)
+        || m["layer"]["size"].as_f64().unwrap_or(1.) != 1.
+        || ["x", "y"]
+            .iter()
+            .any(|k| m["position"][*k].as_f64().unwrap_or(0.) != 0.)
+        || m["line"]["armCount"].as_u64().unwrap_or(4) != 4
+        || !m["line"]["visibleArms"].is_null()
+        || m["line"]["shape"] == "image"
+        || !m["layer"]["rotation"].is_null()
+        || m["layer"]["opacity"].as_f64().unwrap_or(1.) != 1.
+    {
         return None;
     }
     let (d, l, o) = (&m["dot"], &m["line"], &m["outline"]);
@@ -152,11 +213,7 @@ fn parse(bytes: &[u8]) -> Option<(String, Config)> {
     if !c.Lines && !c.Dot {
         return None;
     }
-    let name = obj["name"]
-        .as_str()
-        .filter(|n| valid(n))
-        .unwrap_or("Imported");
-    Some((name.into(), c))
+    Some(c)
 }
 #[cfg(test)]
 mod tests {
@@ -179,6 +236,58 @@ mod tests {
             pix.pixels()
                 .iter()
                 .any(|p| p.alpha() > 0 && p.alpha() < 255)
+        );
+    }
+    #[test]
+    fn mixed_models() {
+        let obj = serde_json::json!({"model":[
+            {"type":"text","text":"M","fontSize":12,"color":"#ffffff","position":{"x":2,"y":10}},
+            {"line":{"length":10,"thickness":4,"offset":6,"shape":"triangle","armCount":6,"visible":["top","bottom","left","right"],"color":"#123456"}},
+            {"type":"model","line":{"length":3,"shape":"image","image":""},"dot":{"diameter":3,"shape":"circle","color":"#abcdef"}}
+        ]});
+        let (_, c) = parse(obj.to_string().as_bytes()).unwrap();
+        assert_eq!(c.Layers.len(), 3);
+        assert_eq!((c.Layers[0].x, c.Layers[0].y), (2, 10));
+        for layer in &c.Layers {
+            assert!(
+                crate::model::decode(&layer.png)
+                    .unwrap()
+                    .pixels()
+                    .any(|p| p[3] > 0)
+            );
+        }
+    }
+    #[test]
+    fn package_assets_and_paths() {
+        use std::io::Write;
+        let mut png = Cursor::new(Vec::new());
+        image::RgbaImage::from_pixel(2, 2, image::Rgba([1, 2, 3, 255]))
+            .write_to(&mut png, image::ImageFormat::Png)
+            .unwrap();
+        let archive = |path: &str| {
+            let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+            let opts = zip::write::SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Stored);
+            zip.start_file(path, opts).unwrap();
+            zip.write_all(png.get_ref()).unwrap();
+            for name in ["a.json", "b.json"] {
+                zip.start_file(name, opts).unwrap();
+                zip.write_all(br#"{"model":[{"type":"draw","image":"icon.png","width":55,"height":55,"layer":{"size":2.2}}]}"#).unwrap();
+            }
+            zip.finish().unwrap().into_inner()
+        };
+        let batch = package(&archive("icon.png")).unwrap();
+        assert_eq!(batch.len(), 2);
+        for item in batch {
+            assert_eq!(item.unwrap().1.Layers[0].size, 121);
+        }
+        assert!(package(&archive("../icon.png")).is_none());
+        assert!(package(&archive("bad.exe")).is_none());
+        assert!(
+            parse(br#"{"model":[{"type":"image","image":"https://example.org/a.png"}]}"#).is_none()
+        );
+        assert!(
+            parse(br#"{"model":[{"type":"image","image":"data:image/png;base64,xxx"}]}"#).is_none()
         );
     }
 }
