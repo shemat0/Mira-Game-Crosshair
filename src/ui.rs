@@ -816,7 +816,7 @@ impl App {
         }
         if btn(
             ui,
-            rect(752. + dx, 156., 200., 35.),
+            rect(228., 158., 200., 35.),
             tr("Импорт MIRA / ZIP / JSON", "Import MIRA / ZIP / JSON"),
             false,
         ) {
@@ -826,16 +826,16 @@ impl App {
         let items = &mut self.lib.as_mut().unwrap().Items.Entry;
         text(ui, 62., 176., tr("Мои пресеты", "My presets"), 23., WHITE);
         ui.place(
-            rect(62., 210., 690. + dx, 36.),
+            rect(62., 210., 366., 36.),
             TextEdit::singleline(&mut self.name)
                 .char_limit(36)
                 .hint_text(tr("Название пресета", "Preset name"))
-                .desired_width(680. + dx),
+                .desired_width(356.),
         );
         text(
             ui,
-            268.,
-            177.,
+            604.,
+            228.,
             tr(
                 "До 36 символов · А–Я, A–Z, 0–9, пробел, - и _",
                 "Up to 36 characters · A–Z, А–Я, 0–9, space, - and _",
@@ -846,7 +846,7 @@ impl App {
         let mut dirty = false;
         if btn(
             ui,
-            rect(766. + dx, 210., 186., 36.),
+            rect(440., 210., 144., 36.),
             tr("+  Сохранить", "+  Save"),
             true,
         ) {
@@ -1346,7 +1346,7 @@ mod tests {
         click!(290., 108.);
         assert_eq!(app.tab, 1);
         app.name = "Mira Русский".into();
-        click!(842., 227.);
+        click!(510., 227.);
         assert_eq!(app.lib.as_ref().unwrap().Items.Entry.len(), 1);
         frame(&mut app, vec![], "library");
         click!(222., 422.);
