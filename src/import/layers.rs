@@ -1,6 +1,7 @@
 // Crosshair X static geometry. Rasterize each model independently so that its
 // local origin, visibility, opacity and stack position remain editable.
 use super::{Value, color, number};
+use crate::model::{ArmAnimation, ArmPose, Motion};
 use crate::{
     model::{Config, Layer, MAX_LAYERS},
     render::rgb,
@@ -67,8 +68,11 @@ fn models_layer(
     if rays.is_empty() && diameter == 0. {
         return None;
     }
-    // For image arms the offset is the full opening between opposite edges.
-    let gap = if l["shape"] == "image" {
+    // Crosshair X measures the opening across both arms.
+    let gap = if matches!(
+        l["shape"].as_str(),
+        Some("rectangle" | "triangle" | "image")
+    ) {
         gap * 0.5
     } else {
         gap
@@ -90,6 +94,18 @@ fn models_layer(
         return None;
     }
     // Keep detail for the editor and overlay even for a two-pixel source dot.
+    let motion = animation(m).unwrap_or_default();
+    let half = if let Some(spec) = &motion.arms {
+        let end = &spec.end;
+        half.max(
+            (end.diameter / 2.)
+                .max(end.length + end.gap + end.width / 2.)
+                .ceil()
+                + 2.,
+        )
+    } else {
+        half
+    };
     let logical_side = half as u32 * 2;
     let round_dot = rays.is_empty() && diameter > 0. && d["shape"] == "circle";
     let samples = if stamps {
@@ -263,8 +279,21 @@ fn models_layer(
         if diameter > 0. && d["opacity"].as_f64() != Some(0.) {
             let r = diameter * 0.5 + pad;
             let mut path = PathBuilder::new();
+            let mut stroke = 0.;
             match d["shape"].as_str()? {
+                "circle" if edge && dot_soft == 0. && d["opacity"].as_f64().unwrap_or(1.) < 1. => {
+                    // A translucent fill must not expose an opaque disc underneath.
+                    stroke = outline;
+                    path.push_circle(0., 0., r - outline * 0.5);
+                }
                 "circle" => path.push_circle(0., 0., r),
+                "ring" => {
+                    let width = bounded(&d["thickness"], 0., 128., 1.)?
+                        .max(1.)
+                        .min(diameter / 2.);
+                    stroke = width + 2. * pad;
+                    path.push_circle(0., 0., (diameter - width) * 0.5);
+                }
                 "square" => path.push_rect(Rect::from_ltrb(-r, -r, r, r)?),
                 "diamond" => {
                     path.move_to(0., -r);
@@ -278,7 +307,7 @@ fn models_layer(
             paint_shape(
                 &path.finish()?,
                 Transform::from_translate(half, half).post_scale(samples as f32, samples as f32),
-                0.,
+                stroke,
                 if edge { o } else { d },
                 if edge { glow } else { dot_soft },
             )?;
@@ -293,12 +322,96 @@ fn models_layer(
         format!("{} {}", label, index + 1),
         &crate::render::rgba(&out),
     );
-    layer.smooth = stamps;
+    layer.motion = motion;
+    layer.smooth = stamps || layer.motion.arms.is_some() || layer.motion.turn != 0;
+    if d["opacity"].as_f64() == Some(0.) && l["opacity"].as_f64() == Some(0.) {
+        layer.visible = false;
+    }
     if round_dot {
         layer.dot_pixels = Some(diameter * samples as f32);
     }
     layer.size = (logical_side as f32 * scale).round().clamp(1., 1024.) as i32;
     Some(layer)
+}
+fn pose(m: &Value, changes: &Value) -> Option<ArmPose> {
+    let field = |part: &str, key: &str| {
+        let v = &changes[part][key];
+        if v.is_null() || v == "" {
+            &m[part][key]
+        } else {
+            v
+        }
+    };
+    Some(ArmPose {
+        length: bounded(field("line", "length"), 0., 200., 0.)?,
+        width: bounded(field("line", "thickness"), 0., 64., 1.)?,
+        gap: bounded(field("line", "offset"), 0., 200., 0.)? * 0.5,
+        diameter: bounded(field("dot", "diameter"), 0., 128., 0.)?,
+        line_color: color(field("line", "color"))?,
+        dot_color: color(field("dot", "color"))?,
+        line_alpha: bounded(field("line", "opacity"), 0., 1., 1.)?,
+        dot_alpha: bounded(field("dot", "opacity"), 0., 1., 1.)?,
+    })
+}
+pub(super) fn animation(m: &Value) -> Option<Motion> {
+    let f = &m["firingOptions"];
+    let l = &m["line"];
+    let d = &m["dot"];
+    if l["shape"] != "rectangle" || f["stages"].as_array().is_some_and(|s| !s.is_empty()) {
+        return firing_fade(m);
+    }
+    let auto = f["mouseButton"] == "autoplay" && f["loop"] == true;
+    let trigger = if auto {
+        1
+    } else if f["mouseButton"] == "right" {
+        3
+    } else {
+        2
+    };
+    let mut result = Motion {
+        trigger,
+        scale: 100,
+        duration: (bounded(&f["duration"], 0.04, 10., 0.3)? * 1000.).round() as i32,
+        delay: (bounded(&f["startDelay"], 0., 5., 0.)? * 1000.).round() as i32,
+        linear: f["easing"] == "linear",
+        sine: match f["easing"].as_str() {
+            Some("easeInSine") => 1,
+            Some("easeOutSine") => -1,
+            _ => 0,
+        },
+        reset_on_release: f["releaseBehavior"] == "reset",
+        forward_loop: auto && f["direction"] != "alternate",
+        ..Default::default()
+    };
+    let angle = l["rotation"].as_f64().unwrap_or(0.);
+    if let Some(target) = f["line"]["rotation"].as_f64()
+        && angle != target
+        && d["opacity"] == 0
+    {
+        result.turn = (target - angle).round().clamp(-360., 360.) as i32;
+        return Some(result);
+    }
+    if angle == 0.
+        && l["blur"].as_f64().unwrap_or(0.) == 0.
+        && m["outline"]["opacity"].as_f64().unwrap_or(0.) == 0.
+        && l["visible"].as_array().is_some_and(|a| a.len() == 4)
+        && l["armCount"].as_u64().unwrap_or(4) == 4
+        && l["visibleArms"].is_null()
+        && matches!(d["shape"].as_str(), Some("circle" | "ring"))
+        && let (Some(start), Some(end)) = (pose(m, &Value::Null), pose(m, f))
+        && start != end
+        && start.line_alpha > 0.
+        && start.length > 0.
+    {
+        let ring = if d["shape"] == "ring" {
+            bounded(&d["thickness"], 0., 64., 1.)?.max(1.)
+        } else {
+            0.
+        };
+        result.arms = Some(ArmAnimation { start, end, ring });
+        return Some(result);
+    }
+    firing_fade(m)
 }
 // Only map shared opacity changes. Invisible arms can have nonzero
 // firing offsets even on a dot-only model and must not move that dot.
@@ -382,14 +495,18 @@ pub(super) fn convert(
         .round() as i32)
             .rem_euclid(360);
         layer.opacity = (100.
-            * if layer.smooth && layer.gif.is_none() {
+            * if m["line"]["shape"] == "image"
+                && !m["line"]["image"].as_str().unwrap_or("").is_empty()
+            {
                 1.
             } else {
                 bounded(&m["opacity"], 0., 1., 1.)?
             }
             * bounded(&m["layer"]["opacity"], 0., 1., 1.)?)
         .round() as i32;
-        if let Some(motion) = firing_fade(m) {
+        if !geometry(m)
+            && let Some(motion) = firing_fade(m)
+        {
             layer.motion = motion;
         }
         c.Layers.push(layer);
@@ -398,7 +515,8 @@ pub(super) fn convert(
     // A single repeated-image model can carry an alternate firing pose and a
     // reusable source image. Keep the extra views hidden until selected.
     if let [m] = models
-        && c.Layers[0].smooth
+        && m["line"]["shape"] == "image"
+        && !m["line"]["image"].as_str().unwrap_or("").is_empty()
         && c.Layers[0].gif.is_none()
     {
         c.Layers[0].name = "Base".into();

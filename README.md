@@ -1,4 +1,4 @@
-# Crosshair Mira 0.3.0-beta.24
+# Crosshair Mira 0.3.0-beta.25
 
 **English** · [Русский](README.ru.md)
 
@@ -88,7 +88,11 @@ Select a display and click **Position**. Drag the marker on the display map, typ
 
 Click **Save preset**, enter a name and click **Save**. Applying a preset keeps your display, position, visibility and shortcut.
 
-The beta stores settings and presets in `%LOCALAPPDATA%\CrosshairMira`. On first launch it copies existing data from `%LOCALAPPDATA%\MiraCrosshair` without changing the original files. Community and Workshop are still in development. The app does not contact a server.
+The beta stores settings and presets in `%LOCALAPPDATA%\CrosshairMira`. On first launch it copies existing data from `%LOCALAPPDATA%\MiraCrosshair` without changing the original files.
+
+## Steam Workshop
+
+**Available crosshairs** loads the public Crosshair X catalog, search results and thumbnails from Steam using Windows curl. Open an item and subscribe via Steam. Once Steam downloads it, select **Installed via Steam → Refresh → Add**. Mira imports the local crosshairImage.json into a new preset and applies it. Local browsing works offline. Catalog availability depends on the public Steam page format. Unsupported items may fail to import. Mira does not upload your presets or handle Steam credentials.
 
 
 ### Import from Crosshair X
@@ -99,7 +103,7 @@ For a single model with repeated image arms, Mira shows Base and adds Source plu
 
 For round glowing dots in Editor, use **Design → Dot diameter** to set the on-screen diameter including crosshair scaling. The layer bounds include glow and padding. Reimport the source ZIP to replace older low-resolution copies.
 
-Simple models open in Advanced mode. Complex geometry, images, drawings and text become separate raster layers in Editor. Embedded GIF image layers play. Single-stage opacity fades on left or right mouse hold can be imported with per-layer delays, duration, linear timing and release reset. Multi-stage effects and independent animation of shapes within a layer are not converted. Fonts, outlines, blur and shapes may differ. ZIPs are read in memory without fetching external files. Limits include 16 MiB for input and total decompressed data, 64 JSON files, 16 layers per crosshair, 4096 × 4096 source images, 1024 px per layer and 8 MiB per saved preset. Excessively complex packages may be rejected.
+Simple models open in Advanced mode. Complex geometry, images, drawings and text become separate raster layers in Editor. Embedded GIF image layers play. Single-stage opacity fades on left or right mouse hold can be imported with per-layer delays, duration, linear timing and release reset. Mira also supports continuous rotation and selected single-stage line, dot and ring changes, including sine easing. A visible ring with zero thickness uses a 1 px stroke. Multi-stage effects are not converted. Fonts, outlines, blur and shapes may differ. ZIPs are read in memory without fetching external files. Limits include 16 MiB for input and total decompressed data, 64 JSON files, 16 layers per crosshair, 4096 × 4096 source images, 1024 px per layer and 8 MiB per saved preset. Excessively complex packages may be rejected.
 
 ### Preset files
 
@@ -120,5 +124,5 @@ To regenerate the bundled widget, run `.\gamebar\build.ps1` with MSVC x64 and Wi
 
 ### SHA-256
 
-- Crosshair Mira.exe  `d3f4e87d00a8e8ddb1d1cfd2725689ed0f83538bfb64fda8c3257eb01345660c`
-- CrosshairMira-Setup.msi  `64c5b807986b8ce034e97fce0faf4103668bd1ecb2de4a782353a41d512ce9d7`
+- Crosshair Mira.exe  `96de3da1efdbeb9f50c5527430a504abcea61f1fe8c7d617383bf7fb9dfd957c`
+- CrosshairMira-Setup.msi  `ea29b0b50098155f9ace129d06ad489c4489727803ae1aecb53ba01c21e301c7`

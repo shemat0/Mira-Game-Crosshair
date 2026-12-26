@@ -7,6 +7,9 @@ use std::{
 #[path = "import/layers.rs"]
 mod layers;
 mod media;
+pub fn thumbnail(bytes: &[u8]) -> Option<image::RgbaImage> {
+    media::decode(bytes, &mut { 4096 * 4096 })
+}
 const MAX: u64 = 16 * 1024 * 1024;
 // Bound work across all JSON files, including repeated references to one image.
 const PIXELS: u64 = 96 * 1024 * 1024;
@@ -117,11 +120,11 @@ fn parse(bytes: &[u8]) -> Option<(String, Config)> {
 fn parse_with(bytes: &[u8], assets: &Assets, budget: &mut u64) -> Option<(String, Config)> {
     let obj: Value =
         serde_json::from_slice(bytes.strip_prefix(&[239, 187, 191]).unwrap_or(bytes)).ok()?;
-    let name = obj["name"]
-        .as_str()
+    let cleaned = obj["name"].as_str().unwrap_or("").replace(['(', ')'], "");
+    let name = Some(cleaned.as_str())
         .filter(|n| valid(n))
         .unwrap_or("Imported");
-    let models = obj["model"].as_array()?;
+    let models = obj.as_array().or_else(|| obj["model"].as_array())?;
     let style = if let [m] = models.as_slice() {
         advanced(m).or_else(|| layers::convert(models, assets, budget))?
     } else {
@@ -131,7 +134,7 @@ fn parse_with(bytes: &[u8], assets: &Assets, budget: &mut u64) -> Option<(String
 }
 
 fn advanced(m: &Value) -> Option<Config> {
-    if layers::firing_fade(m).is_some()
+    if layers::animation(m).is_some()
         || m["rotation"].as_f64().unwrap_or(0.) != 0.
         || m["opacity"].as_f64().unwrap_or(1.) != 1.
         || !layers::geometry(m)
@@ -192,7 +195,15 @@ fn advanced(m: &Value) -> Option<Config> {
         c.Lines = true;
         c.Length = l["length"].as_f64()?.round().max(1.) as i32;
         c.Width = number(&l["thickness"], 1., 16.)?.round() as i32;
-        c.Gap = number(&l["offset"], 0., 30.)?.round() as i32;
+        let gap = if l["shape"] == "rectangle" {
+            number(&l["offset"], 0., 60.)? * 0.5
+        } else {
+            number(&l["offset"], 0., 30.)?
+        };
+        if gap.fract() != 0. {
+            return None;
+        }
+        c.Gap = gap as i32;
         c.Angle = number(&l["rotation"], -360., 360.)?
             .round()
             .rem_euclid(360.) as i32;
@@ -361,5 +372,15 @@ mod tests {
         ] {
             assert_eq!(&player.tick(&c, now, left, right)[..3], &want);
         }
+    }
+    #[test]
+    fn workshop_array_and_animated_ring() {
+        let models = serde_json::json!([{"type":"model","line":{"length":7,"thickness":2,"offset":4,"opacity":1,"shape":"rectangle","visible":["top","right","left","bottom"],"color":"#11AA44","blur":0,"rotation":0},"dot":{"diameter":6,"opacity":1,"shape":"ring","color":"#ffffff","thickness":0,"blur":0},"outline":{"opacity":0},"firingOptions":{"duration":1,"mouseButton":"right","easing":"easeInSine","releaseBehavior":"reset","line":{"length":3,"color":"#FF8800"}}}]);
+        let (_, c) = parse(models.to_string().as_bytes()).unwrap();
+        assert!(c.Layers[0].motion.arms.is_some());
+        let mut player = crate::motion::Player::default();
+        player.tick(&c, 0., false, true);
+        assert!((player.tick(&c, 500., false, true)[0] - 0.29289).abs() < 0.001);
+        assert_eq!(player.tick(&c, 1000., false, true)[0], 1.);
     }
 }

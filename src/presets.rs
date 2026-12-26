@@ -35,7 +35,7 @@ pub fn valid(name: &str) -> bool {
 
 // Hold the directories without FILE_SHARE_DELETE for the duration of each operation.
 // Never follow a junction, symlink or other reparse point at the folder or file.
-fn lock_dir(path: &Path) -> io::Result<File> {
+pub(crate) fn lock_dir(path: &Path) -> io::Result<File> {
     let f = OpenOptions::new()
         .read(true)
         .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)

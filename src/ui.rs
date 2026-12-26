@@ -15,6 +15,7 @@ mod help;
 mod history;
 mod layers;
 mod paint;
+mod workshop;
 use paint::Canvas;
 const BG: Color32 = Color32::from_rgb(16, 18, 22);
 const PANEL: Color32 = Color32::from_rgb(25, 28, 34);
@@ -162,6 +163,7 @@ pub struct App {
     position: Option<(i32, i32)>,
     move_start: (i32, i32),
     name: String,
+    workshop: workshop::Browser,
     document: files::Document,
     notice: String,
     lib: Option<Library>,
@@ -228,6 +230,7 @@ impl App {
             position: None,
             move_start: (0, 0),
             name: String::new(),
+            workshop: Default::default(),
             document: Default::default(),
             notice: String::new(),
             lib: None,
@@ -408,6 +411,11 @@ impl App {
     fn go(&mut self, tab: i32) {
         self.remove_layer = None;
         self.simulate = false;
+        if matches!(tab, 2 | 3) {
+            self.workshop.refresh = true;
+            self.workshop.page = 1;
+        }
+        self.workshop.rx = None;
         self.tab = tab;
         self.confirm = None;
         self.capture = false;
@@ -493,8 +501,8 @@ impl App {
         let labels = [
             tr("Настройка прицела", "Crosshair settings"),
             tr("Пресеты", "Presets"),
-            tr("Прицелы сообщества   WIP", "Community crosshairs   WIP"),
-            tr("Прицелы мастерской   WIP", "Workshop crosshairs   WIP"),
+            tr("Доступные прицелы", "Available crosshairs"),
+            tr("Установлено в Steam", "Installed via Steam"),
         ];
         let mut order = [0usize, 1, 2, 3];
         order.sort_by_key(|&n| -((n as i32 - self.tab).abs()));
@@ -556,6 +564,7 @@ impl App {
         match self.tab {
             0 => self.editor(ui),
             1 => self.library(ui),
+            2 | 3 => self.workshop(ui),
             4 => self.settings(ui),
             _ => {
                 center(
@@ -1725,6 +1734,26 @@ mod tests {
         assert!(!app.c.Layers[0].gif.as_ref().unwrap().playing);
         click!(902., 575.);
         assert!(!app.c.Layers[0].gif.as_ref().unwrap().looping);
+        if std::env::var_os("MIRA_TEST_STEAM").is_some() {
+            click!(430., 103.);
+            assert_eq!(app.tab, 2);
+            std::thread::sleep(std::time::Duration::from_secs(5));
+            frame(&mut app, vec![], "steam-online");
+            click!(643., 103.);
+            assert_eq!(app.tab, 3);
+            std::thread::sleep(std::time::Duration::from_millis(500));
+            frame(&mut app, vec![], "steam-installed");
+            click!(150., 397.);
+            assert_eq!(app.tab, 0);
+            assert!(
+                app.document
+                    .active
+                    .as_ref()
+                    .unwrap()
+                    .Name
+                    .starts_with("Steam ")
+            );
+        }
         std::fs::remove_dir_all(dir.parent().unwrap()).unwrap();
     }
 }

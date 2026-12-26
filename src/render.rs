@@ -357,6 +357,56 @@ fn poses<'a>(c: &'a Config, frame: &crate::motion::Frame) -> (f32, Vec<Pose<'a>>
     }
     (radius, transforms)
 }
+impl ArmAnimation {
+    fn draw(&self, out: &mut Pixmap, tr: Transform, t: f32, alpha: f32) {
+        let (a, b) = (&self.start, &self.end);
+        let mix = |a: f32, b: f32| a + (b - a) * t;
+        let paint = |from: &str, to: &str, opacity: f32| {
+            let (u, v) = (rgb(from), rgb(to));
+            let channel = |i: usize| mix(u[i] as f32, v[i] as f32).round() as u8;
+            let mut ink = Paint::default();
+            ink.set_color_rgba8(
+                channel(0),
+                channel(1),
+                channel(2),
+                (255. * opacity * alpha).round() as u8,
+            );
+            ink
+        };
+        let length = mix(a.length, b.length);
+        let width = mix(a.width, b.width);
+        let gap = mix(a.gap, b.gap);
+        let ink = paint(
+            &a.line_color,
+            &b.line_color,
+            mix(a.line_alpha, b.line_alpha),
+        );
+        if let Some(rect) = Rect::from_xywh(-width * 0.5, -gap - length, width, length) {
+            for i in 0..4 {
+                out.fill_rect(rect, &ink, tr.pre_rotate(i as f32 * 90.), None);
+            }
+        }
+        let radius = mix(a.diameter, b.diameter) / 2.;
+        let ink = paint(&a.dot_color, &b.dot_color, mix(a.dot_alpha, b.dot_alpha));
+        let thickness = self.ring.min(radius);
+        if let Some(path) = PathBuilder::from_circle(0., 0., radius - thickness / 2.) {
+            if thickness > 0. {
+                out.stroke_path(
+                    &path,
+                    &ink,
+                    &Stroke {
+                        width: thickness,
+                        ..Default::default()
+                    },
+                    tr,
+                    None,
+                );
+            } else {
+                out.fill_path(&path, &ink, FillRule::Winding, tr, None);
+            }
+        }
+    }
+}
 #[derive(Default)]
 pub struct FrameCache {
     sources: Vec<(String, Pixmap)>,
@@ -432,6 +482,16 @@ impl FrameCache {
                 .post_scale(k, k)
                 .post_rotate(angle)
                 .post_translate(half + x * zoom, half + y * zoom);
+            if let Some(spec) = &l.motion.arms
+                && l.motion.trigger != 0
+            {
+                let k = target / l.canvas.Width.max(l.canvas.Height).max(1) as f32;
+                let tr = Transform::from_scale(k, k)
+                    .post_rotate(angle)
+                    .post_translate(half + x * zoom, half + y * zoom);
+                spec.draw(&mut out, tr, frame[slot], alpha);
+                continue;
+            }
             let paint = PixmapPaint {
                 opacity: alpha,
                 quality: if (l.smooth || l.dot_pixels.is_some()) || k < 1. || angle % 90. != 0. {

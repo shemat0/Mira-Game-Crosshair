@@ -90,6 +90,23 @@ impl Lettering {
     }
 }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct ArmPose {
+    pub length: f32,
+    pub width: f32,
+    pub gap: f32,
+    pub diameter: f32,
+    pub line_color: String,
+    pub dot_color: String,
+    pub line_alpha: f32,
+    pub dot_alpha: f32,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct ArmAnimation {
+    pub start: ArmPose,
+    pub end: ArmPose,
+    pub ring: f32,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Motion {
     // 0 off, 1 automatic, 2 left mouse, 3 right mouse
@@ -98,6 +115,10 @@ pub struct Motion {
     pub delay: i32,
     pub repeat: bool,
     pub linear: bool,
+    pub sine: i8,
+    pub forward_loop: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub arms: Option<ArmAnimation>,
     pub reset_on_release: bool,
     pub scale: i32,
     pub turn: i32,
@@ -113,6 +134,9 @@ impl Default for Motion {
             delay: 0,
             repeat: false,
             linear: false,
+            sine: 0,
+            forward_loop: false,
+            arms: None,
             reset_on_release: false,
             scale: 135,
             turn: 0,
@@ -125,6 +149,19 @@ impl Default for Motion {
 impl Motion {
     fn normalize(&mut self) {
         self.trigger = self.trigger.min(3);
+        if let Some(arms) = &mut self.arms {
+            for pose in [&mut arms.start, &mut arms.end] {
+                pose.length = pose.length.clamp(0., 200.);
+                pose.width = pose.width.clamp(0., 64.);
+                pose.gap = pose.gap.clamp(0., 100.);
+                pose.diameter = pose.diameter.clamp(0., 128.);
+                pose.line_alpha = pose.line_alpha.clamp(0., 1.);
+                pose.dot_alpha = pose.dot_alpha.clamp(0., 1.);
+                pose.line_color = crate::render::hex(crate::render::rgb(&pose.line_color));
+                pose.dot_color = crate::render::hex(crate::render::rgb(&pose.dot_color));
+            }
+            arms.ring = arms.ring.clamp(0., 64.);
+        }
         self.duration = self.duration.clamp(40, 10000);
         self.delay = self.delay.clamp(0, 5000);
         self.scale = self.scale.clamp(1, 300);

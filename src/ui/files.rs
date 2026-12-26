@@ -33,6 +33,11 @@ impl App {
             .into();
             return;
         };
+        self.import_batch(path, batch);
+    }
+    pub(super) fn import_batch(&mut self, path: &std::path::Path, batch: crate::import::Batch) {
+        let en = self.c.English;
+        let t = |a, b| l(en, a, b);
         let total = batch.len();
         let mut imported = 0;
         let mut first = None;

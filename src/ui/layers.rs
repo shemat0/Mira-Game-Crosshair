@@ -397,7 +397,8 @@ impl App {
         let i = self.c.Active;
         let param = self.c.Layers[i].design.is_some()
             || self.c.Layers[i].lettering.is_some()
-            || self.c.Layers[i].gif.is_some();
+            || self.c.Layers[i].gif.is_some()
+            || self.c.Layers[i].motion.arms.is_some();
         let current = if self.studio.animation {
             2
         } else if self.studio.paint && !param {
@@ -749,7 +750,14 @@ impl App {
             }
         }
         // Keep the preview texture within egui's 2048 px limit at large output sizes.
-        let detail = if self.c.Layers.iter().any(|l| {
+        let detail = if self
+            .c
+            .Layers
+            .iter()
+            .any(|l| l.visible && (l.motion.arms.is_some() || l.motion.turn != 0))
+        {
+            4.
+        } else if self.c.Layers.iter().any(|l| {
             l.visible
                 && ((l.smooth && l.lettering.is_none() && l.gif.is_none())
                     || l.dot_pixels.is_some())
@@ -1453,7 +1461,7 @@ fn animation_panel(ui: &mut Ui, dx: f32, en: bool, layer: &mut Layer, simulate: 
         m.repeat = !m.repeat;
     }
     if m.trigger >= 2 {
-        let r = rect(x, 660., 206., 34.);
+        let r = rect(x, 678., 206., 29.);
         *simulate = ui
             .interact(r, ui.id().with("test-motion"), Sense::click_and_drag())
             .is_pointer_button_down_on();
@@ -1471,7 +1479,7 @@ fn animation_panel(ui: &mut Ui, dx: f32, en: bool, layer: &mut Layer, simulate: 
     }
     if btn(
         ui,
-        rect(x, 706., 206., 32.),
+        rect(x, 714., 206., 30.),
         t("Сбросить анимацию", "Reset animation"),
         false,
     ) {

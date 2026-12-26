@@ -26,7 +26,15 @@ impl Track {
         let t = elapsed / m.duration.max(1) as f64;
         let ease = |v: f64| {
             let v = v.clamp(0., 1.) as f32;
-            if m.linear { v } else { v * v * (3. - 2. * v) }
+            if m.sine == 1 {
+                1. - (v * std::f32::consts::FRAC_PI_2).cos()
+            } else if m.sine == -1 {
+                (v * std::f32::consts::FRAC_PI_2).sin()
+            } else if m.linear {
+                v
+            } else {
+                v * v * (3. - 2. * v)
+            }
         };
         self.amount = if !down {
             if m.reset_on_release {
@@ -35,7 +43,11 @@ impl Track {
                 self.from * (1. - ease(t))
             }
         } else if m.repeat || m.trigger == 1 {
-            ease(1. - (t % 2. - 1.).abs())
+            if m.forward_loop {
+                ease(t % 1.)
+            } else {
+                ease(1. - (t % 2. - 1.).abs())
+            }
         } else {
             self.from + (1. - self.from) * ease(t)
         };

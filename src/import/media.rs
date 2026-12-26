@@ -11,7 +11,7 @@ pub(super) fn image_name(name: &str) -> bool {
         Some("png" | "gif" | "jpeg" | "jpg" | "bmp")
     )
 }
-fn decode(bytes: &[u8], budget: &mut u64) -> Option<RgbaImage> {
+pub(super) fn decode(bytes: &[u8], budget: &mut u64) -> Option<RgbaImage> {
     let (w, h) = image::ImageReader::new(std::io::Cursor::new(bytes))
         .with_guessed_format()
         .ok()?
