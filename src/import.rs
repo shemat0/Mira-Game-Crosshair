@@ -131,7 +131,8 @@ fn parse_with(bytes: &[u8], assets: &Assets, budget: &mut u64) -> Option<(String
 }
 
 fn advanced(m: &Value) -> Option<Config> {
-    if m["rotation"].as_f64().unwrap_or(0.) != 0.
+    if layers::firing_fade(m).is_some()
+        || m["rotation"].as_f64().unwrap_or(0.) != 0.
         || m["opacity"].as_f64().unwrap_or(1.) != 1.
         || !layers::geometry(m)
         || m["layer"]["size"].as_f64().unwrap_or(1.) != 1.
@@ -338,5 +339,27 @@ mod tests {
         assert_ne!(c.Layers[0].png, c.Layers[1].png);
         assert_eq!(crate::model::decode(&c.Layers[2].png).unwrap(), img);
         assert!(c.Layers[0].canvas.Width > c.Layers[0].size);
+    }
+    #[test]
+    fn held_fades_use_independent_delays_and_reset() {
+        let dot = serde_json::json!({"type":"model","dot":{"opacity":1,"diameter":6,"shape":"circle","color":"#ff0000","blur":0},"line":{"opacity":0,"length":10},"outline":{"opacity":0}});
+        let mut fading = dot.clone();
+        fading["firingOptions"] = serde_json::json!({"mouseButton":"left","pressType":"hold","releaseBehavior":"reset","easing":"linear","duration":0.1,"startDelay":0.1,"dot":{"opacity":0},"line":{"offset":246,"opacity":0}});
+        assert!(advanced(&fading).is_none());
+        let mut late = fading.clone();
+        late["firingOptions"]["startDelay"] = Value::from(0.8);
+        let c = layers::convert(&[dot, fading, late], &Assets::new(), &mut { PIXELS }).unwrap();
+        let mut player = crate::motion::Player::default();
+        for (now, left, right, want) in [
+            (0., false, true, [0., 0., 0.]),
+            (100., true, false, [0., 0., 0.]),
+            (225., true, false, [0., 0.25, 0.]),
+            (950., true, false, [0., 1., 0.5]),
+            (1000., true, false, [0., 1., 1.]),
+            (1001., false, false, [0., 0., 0.]),
+            (1002., true, false, [0., 0., 0.]),
+        ] {
+            assert_eq!(&player.tick(&c, now, left, right)[..3], &want);
+        }
     }
 }

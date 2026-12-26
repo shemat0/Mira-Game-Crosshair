@@ -78,7 +78,9 @@ impl App {
                 t("Импортировано", "Imported"),
                 t("Применён", "Applied")
             );
-            if self.c.Mode == 4 && self.c.Layers.iter().any(|l| l.gif.is_some()) {
+            if self.c.Mode == 4 && self.c.Layers.iter().any(|l| l.motion.trigger != 0) {
+                self.notice.push_str(t(" · Анимация", " · Animation"));
+            } else if self.c.Mode == 4 && self.c.Layers.iter().any(|l| l.gif.is_some()) {
                 self.notice.push_str(" · GIF");
             } else if path
                 .extension()

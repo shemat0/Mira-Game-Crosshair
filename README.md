@@ -1,4 +1,4 @@
-# Crosshair Mira 0.3.0-beta.23
+# Crosshair Mira 0.3.0-beta.24
 
 **English** · [Русский](README.ru.md)
 
@@ -41,7 +41,7 @@ Choose **Text** beside the triangle to add an editable line of up to 36 characte
 
 Select a layer and open **Animation**. Auto loops continuously. Fire responds to holding the left mouse button and Aim to holding the right while another window is active. This works across apps without reading game state. Release to return to the original pose. Loop repeats while held. Hold the preview button to test inside Mira.
 
-Duration controls one direction of travel. Scale and opacity multiply the starting values. Rotation and position are offsets. Presets retain these controls per layer. Crosshair X animations are not converted automatically.
+Duration controls one direction of travel. Scale and opacity multiply the starting values. Rotation and position are offsets. Presets retain these controls per layer. Imported layers with reset-on-release return instantly.
 
 ### Working with presets
 
@@ -99,7 +99,7 @@ For a single model with repeated image arms, Mira shows Base and adds Source plu
 
 For round glowing dots in Editor, use **Design → Dot diameter** to set the on-screen diameter including crosshair scaling. The layer bounds include glow and padding. Reimport the source ZIP to replace older low-resolution copies.
 
-Simple models open in Advanced mode. Complex geometry, images, drawings and text become separate raster layers in Editor. Embedded GIF image layers play. Crosshair X motion settings and firing effects are not converted automatically. Fonts, outlines, blur and shapes may differ. ZIPs are read in memory without fetching external files. Limits include 16 MiB for input and total decompressed data, 64 JSON files, 16 layers per crosshair, 4096 × 4096 source images, 1024 px per layer and 8 MiB per saved preset. Excessively complex packages may be rejected.
+Simple models open in Advanced mode. Complex geometry, images, drawings and text become separate raster layers in Editor. Embedded GIF image layers play. Single-stage opacity fades on left or right mouse hold can be imported with per-layer delays, duration, linear timing and release reset. Multi-stage effects and independent animation of shapes within a layer are not converted. Fonts, outlines, blur and shapes may differ. ZIPs are read in memory without fetching external files. Limits include 16 MiB for input and total decompressed data, 64 JSON files, 16 layers per crosshair, 4096 × 4096 source images, 1024 px per layer and 8 MiB per saved preset. Excessively complex packages may be rejected.
 
 ### Preset files
 
@@ -120,5 +120,5 @@ To regenerate the bundled widget, run `.\gamebar\build.ps1` with MSVC x64 and Wi
 
 ### SHA-256
 
-- Crosshair Mira.exe  `b056506ef47e959559a194d2c05e3c12afd1ff7379e4ec133540c02518f27ebb`
-- CrosshairMira-Setup.msi  `23aa19a251697175d46eef4e9fcb19fad1cbde95fa30562a38270ac899bab5f0`
+- Crosshair Mira.exe  `d3f4e87d00a8e8ddb1d1cfd2725689ed0f83538bfb64fda8c3257eb01345660c`
+- CrosshairMira-Setup.msi  `64c5b807986b8ce034e97fce0faf4103668bd1ecb2de4a782353a41d512ce9d7`

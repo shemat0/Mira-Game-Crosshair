@@ -26,10 +26,14 @@ impl Track {
         let t = elapsed / m.duration.max(1) as f64;
         let ease = |v: f64| {
             let v = v.clamp(0., 1.) as f32;
-            v * v * (3. - 2. * v)
+            if m.linear { v } else { v * v * (3. - 2. * v) }
         };
         self.amount = if !down {
-            self.from * (1. - ease(t))
+            if m.reset_on_release {
+                0.
+            } else {
+                self.from * (1. - ease(t))
+            }
         } else if m.repeat || m.trigger == 1 {
             ease(1. - (t % 2. - 1.).abs())
         } else {

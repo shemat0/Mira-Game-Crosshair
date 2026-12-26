@@ -300,6 +300,63 @@ fn models_layer(
     layer.size = (logical_side as f32 * scale).round().clamp(1., 1024.) as i32;
     Some(layer)
 }
+// Only map shared opacity changes. Invisible arms can have nonzero
+// firing offsets even on a dot-only model and must not move that dot.
+pub(super) fn firing_fade(m: &Value) -> Option<crate::model::Motion> {
+    let f = &m["firingOptions"];
+    if !f.is_object()
+        || f["pressType"].as_str().unwrap_or("hold") != "hold"
+        || f["direction"].as_str().unwrap_or("normal") != "normal"
+        || f["stages"].as_array().is_some_and(|s| !s.is_empty())
+        || f["loop"] == true
+    {
+        return None;
+    }
+    let trigger = match f["mouseButton"].as_str().unwrap_or("left") {
+        "left" => 2,
+        "right" => 3,
+        _ => return None,
+    };
+    let mut ratio = None;
+    let global = bounded(&f["finalOpacity"], 0., 1., 1.)?;
+    if geometry(m) {
+        for (part, field) in [
+            ("dot", "diameter"),
+            ("line", "length"),
+            ("outline", "thickness"),
+        ] {
+            let base = bounded(&m[part]["opacity"], 0., 1., 1.)?;
+            if base == 0. || m[part][field].as_f64().unwrap_or(0.) <= 0. {
+                continue;
+            }
+            let target = if f[part]["opacity"].is_null() {
+                global
+            } else {
+                bounded(&f[part]["opacity"], 0., 1., base)? / base
+            };
+            if ratio.is_some_and(|r: f32| (r - target).abs() > 0.001) {
+                return None;
+            }
+            ratio = Some(target);
+        }
+    }
+    let fade = (ratio.unwrap_or(global) * 100.).round() as i32;
+    if !(0..100).contains(&fade) {
+        return None;
+    }
+    let duration = (bounded(&f["duration"], 0.04, 10., 0.3)? * 1000.).round() as i32;
+    let delay = (bounded(&f["startDelay"], 0., 5., 0.)? * 1000.).round() as i32;
+    Some(crate::model::Motion {
+        trigger,
+        duration,
+        delay,
+        scale: 100,
+        fade,
+        linear: f["easing"] == "linear",
+        reset_on_release: f["releaseBehavior"] == "reset",
+        ..Default::default()
+    })
+}
 pub(super) fn convert(
     models: &[Value],
     assets: &super::Assets,
@@ -332,6 +389,9 @@ pub(super) fn convert(
             }
             * bounded(&m["layer"]["opacity"], 0., 1., 1.)?)
         .round() as i32;
+        if let Some(motion) = firing_fade(m) {
+            layer.motion = motion;
+        }
         c.Layers.push(layer);
     }
     c.Active = c.Layers.len() - 1;
