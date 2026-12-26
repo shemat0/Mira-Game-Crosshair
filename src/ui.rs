@@ -1233,7 +1233,7 @@ mod tests {
         assert_eq!(app.page, 1);
         let before_help = app.c.clone();
         frame(&mut app, vec![Event::PointerMoved(pos2(514., 467.))], "");
-        clock.set(clock.get() + 2.8);
+        clock.set(clock.get() + 1.46);
         frame(&mut app, vec![], "");
         let preview_id = || {
             ctx.data(|d| {
@@ -1242,7 +1242,7 @@ mod tests {
             })
         };
         assert!(preview_id().is_none());
-        clock.set(clock.get() + 0.25);
+        clock.set(clock.get() + 0.02);
         frame(&mut app, vec![], "diameter-small");
         let first = preview_id().unwrap();
         clock.set(clock.get() + 1.45);

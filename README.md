@@ -1,4 +1,4 @@
-# Crosshair Mira 0.3.0-beta.15
+# Crosshair Mira 0.3.0-beta.16
 
 **English** · [Русский](README.ru.md)
 
@@ -47,7 +47,7 @@ Share saves a local .mira file. Choose an unused filename and send the file to s
 
 Mira remembers separate interface scales for restored and maximized windows. The defaults are 100% and 65% respectively. Adjust the current scale in Settings, with Ctrl + mouse wheel or Ctrl + plus / minus. Ctrl + 0 resets the current window mode. Interface scale has no effect on crosshair size.
 
-In Simple and Advanced, hover over a parameter name or question mark for 3 seconds. A looping preview demonstrates the setting using the seventh crosshair in Quick shapes.
+In Simple and Advanced, hover over a parameter name or question mark for 1.5 seconds. A looping preview demonstrates the setting using the seventh crosshair in Quick shapes.
 
 In the editor, Crosshair size scales all layers together from 1% to 300%. Reset restores 100%. Drag the top or bottom edge of History to change its height.
 
@@ -106,5 +106,5 @@ To regenerate the bundled widget, run `.\gamebar\build.ps1` with MSVC x64 and Wi
 
 ### SHA-256
 
-- Crosshair Mira.exe  `6ca2467ba40aac64c33ce3add0e46a0ae7bdfec157e8a1d4bba5549e75eddfea`
-- CrosshairMira-Setup.msi  `cbd8ce9efacf9c2a525a508979851b7b139173cb7378ba2e88224d2aa167295d`
+- Crosshair Mira.exe  `1ba8db4df8a1c269f616fc6748cd83e08e7f12248af2b6d58f20ac4c1f79c109`
+- CrosshairMira-Setup.msi  `d3f3ca9dee15f11d53f3e3bdb2e80fd38b3499a802aaf955d10cc6533bb67c44`

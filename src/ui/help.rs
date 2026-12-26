@@ -217,7 +217,7 @@ fn question(ui: &Ui, title: Rect, name: &str, effect: Effect) {
         d.insert_temp(id, (frame, start));
         start
     });
-    let elapsed = now - start - 3.;
+    let elapsed = now - start - 1.5;
     if elapsed < 0. {
         ctx.request_repaint_after(Duration::from_secs_f64(-elapsed));
         return;
