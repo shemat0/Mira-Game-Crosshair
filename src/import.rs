@@ -41,7 +41,7 @@ pub fn load(path: &Path) -> Option<Batch> {
     package(&bytes)
 }
 
-fn package(bytes: &[u8]) -> Option<Batch> {
+pub(crate) fn package(bytes: &[u8]) -> Option<Batch> {
     let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).ok()?;
     if archive.len() > 256 {
         return None;

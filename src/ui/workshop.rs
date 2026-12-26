@@ -23,11 +23,13 @@ pub(super) struct Browser {
     game: &'static str,
     modio: bool,
     web: Option<web::Panel>,
-    web_failed: bool,
+    download: Option<web::Download>,
     toast: Option<(String, f64)>,
     titles: BTreeMap<u64, String>,
     watch: Option<(u64, String, std::time::Instant)>,
     next_check: f64,
+    steam_log: Option<(PathBuf, u64)>,
+    ready: Option<(u64, PathBuf)>,
     query: String,
     pub(super) page: usize,
     local: Local,
@@ -36,6 +38,7 @@ pub(super) struct Browser {
     failed: bool,
 }
 pub(super) struct Item {
+    slug: String,
     id: u64,
     name: String,
     url: String,
@@ -48,6 +51,35 @@ pub(super) enum Event {
     Preview(usize, ColorImage, Option<Vec<u8>>),
 }
 
+fn steam_log() -> Option<(PathBuf, u64)> {
+    let root: String = winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER)
+        .open_subkey(r"Software\Valve\Steam")
+        .ok()?
+        .get_value("SteamPath")
+        .ok()?;
+    let path = PathBuf::from(root).join("logs/workshop_log.txt");
+    let offset = std::fs::metadata(&path).ok()?.len();
+    Some((path, offset))
+}
+fn steam_failure(log: Option<&(PathBuf, u64)>, id: u64) -> Option<String> {
+    use std::io::{Seek, SeekFrom};
+    let (path, offset) = log?;
+    let mut file = std::fs::File::open(path).ok()?;
+    let len = file.metadata().ok()?.len();
+    file.seek(SeekFrom::Start((*offset).max(len.saturating_sub(65536))))
+        .ok()?;
+    let mut buf = Vec::new();
+    file.take(65536).read_to_end(&mut buf).ok()?;
+    let key = format!("[AppID 1366800] Download item {id} result : ");
+    let lines = String::from_utf8_lossy(&buf);
+    let result = lines
+        .lines()
+        .rev()
+        .find_map(|s| s.split_once(&key))?
+        .1
+        .trim();
+    (result != "OK").then(|| result.chars().take(80).collect())
+}
 fn installed() -> Local {
     let mut files = Local::new();
     let Ok(root) = winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER)
@@ -159,6 +191,9 @@ fn fetch(url: &str) -> Option<Vec<u8>> {
     out.status.success().then_some(out.stdout)
 }
 fn open(url: &str) {
+    launch(url);
+}
+fn launch(url: &str) -> bool {
     use windows_sys::Win32::UI::Shell::ShellExecuteW;
     let steam = format!("steam://openurl/{url}");
     for target in [
@@ -180,10 +215,11 @@ fn open(url: &str) {
                 1,
             );
             if result as usize > 32 {
-                break;
+                return true;
             }
         }
     }
+    false
 }
 
 mod web;
@@ -263,6 +299,7 @@ fn catalog(html: &str) -> Option<Page> {
             .and_then(|v| v.parse().ok())
             .unwrap_or_default();
         items.push(Item {
+            slug: String::new(),
             id,
             name,
             url,
@@ -295,8 +332,55 @@ fn online(page: usize, query: &str, sort: usize, tags: [&str; 2]) -> Option<Page
     let bytes = fetch(&url)?;
     catalog(std::str::from_utf8(&bytes).ok()?)
 }
+fn previews(tx: mpsc::Sender<Event>, local: Local, items: Option<Page>) {
+    let jobs: Vec<_> = items
+        .iter()
+        .flat_map(|p| &p.items)
+        .map(|i| (i.url.clone(), local.get(&i.id).cloned(), i.file_size))
+        .collect();
+    if tx.send(Event::List(local, items)).is_err() {
+        return;
+    }
+    std::thread::scope(|scope| {
+        for n in 0..3 {
+            let tx = &tx;
+            let jobs = &jobs;
+            scope.spawn(move || {
+                for (i, (url, path, size)) in jobs.iter().enumerate().skip(n).step_by(3) {
+                    let bytes = path
+                        .as_deref()
+                        .and_then(local_preview)
+                        .or_else(|| (!url.is_empty()).then(|| fetch(url)).flatten());
+                    if let Some(bytes) = bytes
+                        && let Some(im) = crate::import::thumbnail(&bytes)
+                    {
+                        let source = (path.is_none()
+                            && *size == bytes.len()
+                            && bytes.len() <= 1024 * 1024
+                            && im.pixels().any(|p| p[3] == 0))
+                        .then_some(bytes);
+                        let im = if im.width().max(im.height()) > 160 {
+                            image::DynamicImage::ImageRgba8(im)
+                                .thumbnail(160, 160)
+                                .into_rgba8()
+                        } else {
+                            im
+                        };
+                        let color = ColorImage::from_rgba_unmultiplied(
+                            [im.width() as _, im.height() as _],
+                            &im,
+                        );
+                        if tx.send(Event::Preview(i, color, source)).is_err() {
+                            return;
+                        }
+                    }
+                }
+            });
+        }
+    });
+}
 impl Browser {
-    fn load(&mut self, local_only: bool) {
+    fn load(&mut self, local_only: bool, hwnd: HWND) {
         self.refresh = false;
         self.items.clear();
         self.failed = false;
@@ -308,6 +392,13 @@ impl Browser {
         let query = self.query.clone();
         let tags = [self.style, self.game];
         let sort = self.sort;
+        if self.modio && !local_only {
+            if !web::Panel::start(&mut self.web, hwnd, &query, sort, tags, page, tx) {
+                self.failed = true;
+                self.rx = None;
+            }
+            return;
+        }
         std::thread::spawn(move || {
             let local = installed();
             let items = if local_only {
@@ -319,6 +410,7 @@ impl Browser {
                         .skip((page - 1) * 30)
                         .take(30)
                         .map(|&id| Item {
+                            slug: String::new(),
                             id,
                             name: format!("Steam {id}"),
                             url: String::new(),
@@ -331,51 +423,7 @@ impl Browser {
             } else {
                 online(page, &query, sort, tags)
             };
-            let jobs: Vec<_> = items
-                .iter()
-                .flat_map(|p| &p.items)
-                .map(|i| (i.url.clone(), local.get(&i.id).cloned(), i.file_size))
-                .collect();
-            if tx.send(Event::List(local, items)).is_err() {
-                return;
-            }
-            std::thread::scope(|scope| {
-                for n in 0..3 {
-                    let tx = &tx;
-                    let jobs = &jobs;
-                    scope.spawn(move || {
-                        for (i, (url, path, size)) in jobs.iter().enumerate().skip(n).step_by(3) {
-                            let bytes = path
-                                .as_deref()
-                                .and_then(local_preview)
-                                .or_else(|| (!url.is_empty()).then(|| fetch(url)).flatten());
-                            if let Some(bytes) = bytes
-                                && let Some(im) = crate::import::thumbnail(&bytes)
-                            {
-                                let source = (path.is_none()
-                                    && *size == bytes.len()
-                                    && bytes.len() <= 1024 * 1024
-                                    && im.pixels().any(|p| p[3] == 0))
-                                .then_some(bytes);
-                                let im = if im.width().max(im.height()) > 160 {
-                                    image::DynamicImage::ImageRgba8(im)
-                                        .thumbnail(160, 160)
-                                        .into_rgba8()
-                                } else {
-                                    im
-                                };
-                                let color = ColorImage::from_rgba_unmultiplied(
-                                    [im.width() as _, im.height() as _],
-                                    &im,
-                                );
-                                if tx.send(Event::Preview(i, color, source)).is_err() {
-                                    return;
-                                }
-                            }
-                        }
-                    });
-                }
-            });
+            previews(tx, local, items);
         });
     }
     fn poll(&mut self, ui: &Ui) {
@@ -389,6 +437,9 @@ impl Browser {
                         self.count = page.count;
                         self.items = page.items;
                         for i in &mut self.items {
+                            if !i.slug.is_empty() {
+                                continue;
+                            }
                             if i.url.is_empty() {
                                 if let Some(name) = self.titles.get(&i.id) {
                                     i.name = name.clone()
@@ -423,9 +474,7 @@ impl Browser {
 impl Browser {
     pub(super) fn hide(&mut self) {
         self.items.clear();
-        if let Some(w) = &mut self.web {
-            w.hide()
-        }
+        self.web = None;
     }
     pub(super) fn toast(&mut self, ui: &Ui) {
         if let Some((msg, end)) = &self.toast {
@@ -473,6 +522,30 @@ impl App {
         let t = |r, e| l(en, r, e);
         let (dx, dy) = (layers::extra(ui), layers::vertical(ui));
         let now = ui.input(|i| i.time);
+        if let Some(job) = &mut self.workshop.download {
+            match job.poll() {
+                Ok(Some(mut batch)) => {
+                    let display = job.name.replace(['/', '\\', ':', '.'], " ");
+                    let cleaned = safe_name(&display, 0);
+                    if cleaned != "Steam 0" {
+                        for (name, _) in batch.iter_mut().flatten() {
+                            if name == "Imported" {
+                                *name = cleaned.clone();
+                            }
+                        }
+                    }
+                    self.workshop.download = None;
+                    self.import_batch(std::path::Path::new("mod.io.zip"), batch);
+                    self.added(now);
+                    return;
+                }
+                Ok(None) => ui.ctx().request_repaint_after(Duration::from_millis(100)),
+                Err(()) => {
+                    self.workshop.download = None;
+                    self.notice=t("Не удалось скачать ZIP с mod.io. Нажмите на картинку, чтобы открыть страницу.","Could not download mod.io ZIP. Click the preview to open the page.").into();
+                }
+            }
+        }
         let b = &mut self.workshop;
         let mut reload = false;
         if !local {
@@ -493,117 +566,12 @@ impl App {
                     b.page = 1;
                     b.rx = None;
                     b.hide();
-                    b.web_failed = false;
+                    b.game = "";
+                    b.style = "";
+                    b.pages = 1;
+                    b.count = 0;
+                    self.notice.clear();
                 }
-            }
-            if b.modio {
-                if b.web.is_none() && !b.web_failed {
-                    b.web = web::Panel::new(self.hwnd);
-                    b.web_failed = b.web.is_none()
-                }
-                if btn(
-                    ui,
-                    rect(50., 276., 188., 34.),
-                    t("Открыть в браузере", "Open in browser"),
-                    false,
-                ) {
-                    open(web::URL)
-                }
-                if btn(
-                    ui,
-                    rect(50., 317., 188., 34.),
-                    t("Импорт ZIP / JSON", "Import ZIP / JSON"),
-                    false,
-                ) {
-                    self.import_file();
-                    self.added(now);
-                    return;
-                }
-                if let Some(w) = &mut b.web {
-                    if btn(ui, rect(50., 380., 90., 32.), t("Назад", "Back"), false) {
-                        let _ = w.view.go_back();
-                    }
-                    if btn(
-                        ui,
-                        rect(146., 380., 92., 32.),
-                        t("Обновить", "Reload"),
-                        false,
-                    ) {
-                        let _ = w.view.reload();
-                    }
-                    if btn(
-                        ui,
-                        rect(50., 420., 188., 32.),
-                        t("Каталог Crosshair X", "Crosshair X catalog"),
-                        false,
-                    ) {
-                        let _ = w.view.load_url(web::URL);
-                    }
-                    if let Ok(path) = w.done.try_recv() {
-                        w.pending = path;
-                        self.notice = if w.pending.is_some() {
-                            t("Файл скачан. Нажмите «Добавить».", "Downloaded. Click Add.")
-                        } else {
-                            t("Загрузка не завершена", "Download failed")
-                        }
-                        .into();
-                    }
-                    if let Some(path) = w.pending.clone() {
-                        text(
-                            ui,
-                            50.,
-                            483.,
-                            &path
-                                .file_name()
-                                .unwrap_or_default()
-                                .to_string_lossy()
-                                .chars()
-                                .take(23)
-                                .collect::<String>(),
-                            13.,
-                            WHITE,
-                        );
-                        if btn(
-                            ui,
-                            rect(50., 502., 188., 36.),
-                            t("+  Добавить", "+  Add"),
-                            true,
-                        ) {
-                            if !regular(&path) {
-                                self.notice = t(
-                                    "Файл отсутствует или больше 16 МиБ",
-                                    "File missing or over 16 MiB",
-                                )
-                                .into();
-                                return;
-                            }
-                            self.import_path(&path);
-                            if self.tab == 0 {
-                                self.workshop.web.as_mut().unwrap().pending = None;
-                                self.added(now)
-                            }
-                            return;
-                        }
-                    }
-                    w.layout(
-                        ui,
-                        rect(256., 149., 720. + dx, 540. + dy),
-                        !self.window.prompt,
-                    );
-                    ui.ctx().request_repaint_after(Duration::from_millis(500));
-                } else {
-                    center(
-                        ui,
-                        rect(255., 360., 720. + dx, 42.),
-                        t(
-                            "WebView2 недоступен. Откройте каталог в браузере.",
-                            "WebView2 unavailable. Open the catalog in your browser.",
-                        ),
-                        16.,
-                        WHITE,
-                    );
-                }
-                return;
             }
             let mut side =
                 ui.new_child(UiBuilder::new().max_rect(rect(50., 267., 191., 373. + dy)));
@@ -706,22 +674,50 @@ impl App {
                 open("steam://open/downloads")
             }
         }
+        let modio = b.modio && !local;
+        if modio
+            && btn(
+                ui,
+                rect(700. + dx, 197., 126., 29.),
+                t("Обновить", "Reload"),
+                false,
+            )
+        {
+            b.web = None;
+            b.refresh = true;
+            b.page = 1;
+        }
+        if modio && btn(ui, rect(836. + dx, 197., 126., 29.), "mod.io", false) {
+            open(web::URL)
+        }
         if b.refresh {
-            b.load(local)
+            b.load(local, self.hwnd)
+        }
+        if let Some(w) = &mut b.web {
+            w.poll()
         }
         b.poll(ui);
         if let Some((id, name, start)) = b.watch.clone() {
             if now >= b.next_check {
                 b.next_check = now + 3.;
-                if installed().contains_key(&id) {
+                if let Some(path) = installed().remove(&id) {
+                    b.ready = Some((id, path));
                     b.watch = None;
-                    b.load(local);
+                    if !modio {
+                        b.load(local, self.hwnd);
+                    }
                     self.notice = format!(
                         "{} · {}",
                         name,
                         t("Загружено в Steam", "Downloaded by Steam")
                     );
-                } else if start.elapsed().as_secs() > 180 {
+                } else if let Some(error) = steam_failure(b.steam_log.as_ref(), id) {
+                    b.watch = None;
+                    self.notice = format!(
+                        "{} · {error}",
+                        t("Steam не загрузил прицел", "Steam download failed")
+                    );
+                } else if start.elapsed().as_secs() > 75 {
                     b.watch = None;
                     self.notice = t(
                         "Файл ещё не найден. Проверьте загрузки Steam.",
@@ -746,7 +742,7 @@ impl App {
             )
         };
         text(ui, left, 212., &status, 14., MUTED);
-        if let Some((_, name, _)) = &b.watch {
+        if !modio && let Some((_, name, _)) = &b.watch {
             text(
                 ui,
                 left + 235.,
@@ -787,16 +783,39 @@ impl App {
             if btn(ui, rect(x + 296., y, 48., 34.), ">", false) {
                 target = b.page + 1
             }
-            if btn(ui, rect(x + 350., y, 42., 34.), ">>", false) {
+            if !modio && btn(ui, rect(x + 350., y, 42., 34.), ">>", false) {
                 target = pages
+            }
+        }
+        if modio {
+            target = target.min(b.page + 1);
+            if edit.lost_focus() {
+                b.jump = target.to_string();
             }
         }
         if target != b.page {
             b.page = target;
-            b.load(local)
+            b.load(local, self.hwnd)
         }
-        if b.items.is_empty() {
-            let message = if b.failed {
+        let mut action = None;
+        if !modio
+            && b.ready.is_some()
+            && btn(
+                ui,
+                rect(766. + dx, 195., 191., 33.),
+                t("+ Добавить из Steam", "+ Add from Steam"),
+                true,
+            )
+        {
+            action = b.ready.take();
+        }
+        if action.is_none() && b.items.is_empty() {
+            let message = if b.failed && modio {
+                t(
+                    "Каталог mod.io недоступен. Проверьте сеть и WebView2.",
+                    "mod.io unavailable. Check connection and WebView2.",
+                )
+            } else if b.failed {
                 t(
                     "Не удалось загрузить каталог Steam. Проверьте подключение или откройте установленные прицелы.",
                     "Steam catalog unavailable. Check your connection or browse installed items.",
@@ -820,15 +839,18 @@ impl App {
             );
             return;
         }
-        let mut action = None;
         let mut image_action = None;
+        let mut download = None;
+        let mut steam = None;
         let mut child = ui.new_child(UiBuilder::new().max_rect(rect(left, 236., width, 403. + dy)));
         let cols = ((width - 14.) / 210.).floor() as usize;
         let pitch = (width - 14.) / cols as f32;
         let w = pitch - 10.;
         child.spacing_mut().item_spacing.y = 10.;
         ScrollArea::vertical()
-            .id_salt(("steam", local, b.page, &b.query))
+            .id_salt((
+                "catalog", local, modio, b.page, b.game, b.style, b.sort, &b.query,
+            ))
             .show_rows(&mut child, 180., b.items.len().div_ceil(cols), |u, rows| {
                 for row in rows {
                     let (strip, _) = u.allocate_exact_size(vec2(width - 25., 180.), Sense::hover());
@@ -843,14 +865,24 @@ impl App {
                         if let Some(tex) = &item.thumb {
                             drawtex(u, tex, area, (96. / tex.size_vec2().max_elem()).min(5.));
                         } else {
-                            center(u, area, &format!("#{}", item.id), 14., MUTED);
+                            center(
+                                u,
+                                area,
+                                &if modio {
+                                    "mod.io".into()
+                                } else {
+                                    format!("#{}", item.id)
+                                },
+                                14.,
+                                MUTED,
+                            );
                         }
                         if hit(u, area).clicked() {
-                            if !local {
-                                b.watch =
-                                    Some((item.id, item.name.clone(), std::time::Instant::now()));
+                            if modio {
+                                open(&format!("{}/{}", web::URL, item.slug))
+                            } else {
+                                open(&format!("{DETAILS}{}", item.id))
                             }
-                            open(&format!("{DETAILS}{}", item.id))
                         }
                         let title = rect(x + 5., y + 106., w - 10., 30.);
                         let mut name: String = item.name.chars().take(23).collect();
@@ -864,8 +896,25 @@ impl App {
                             FontId::proportional(14.),
                             WHITE,
                         );
-                        u.interact(title, u.id().with(item.id), Sense::hover())
+                        u.interact(title, u.id().with((item.id, &item.slug)), Sense::hover())
                             .on_hover_text(&item.name);
+                        if modio {
+                            let busy = b.download.as_ref().is_some_and(|job| job.slug == item.slug);
+                            if btn(
+                                u,
+                                rect(x + 8., y + 138., w - 16., 34.),
+                                if busy {
+                                    t("Загрузка…", "Downloading…")
+                                } else {
+                                    t("Скачать", "Download")
+                                },
+                                b.download.is_none(),
+                            ) && b.download.is_none()
+                            {
+                                download = Some((item.slug.clone(), item.name.clone()));
+                            }
+                            continue;
+                        }
                         let path = b.local.get(&item.id);
                         let split = path.is_none() && item.image.is_some();
                         let bw = if split { (w - 22.) / 2. } else { w - 16. };
@@ -887,9 +936,9 @@ impl App {
                                 t("+  Добавить", "+  Add")
                             } else {
                                 if split {
-                                    "Steam"
+                                    t("Скачать", "Download")
                                 } else {
-                                    t("Открыть в Steam", "View on Steam")
+                                    t("Скачать · Steam", "Download · Steam")
                                 }
                             },
                             path.is_some(),
@@ -897,14 +946,50 @@ impl App {
                             if let Some(path) = path {
                                 action = Some((item.id, path.clone()))
                             } else {
-                                b.watch =
-                                    Some((item.id, item.name.clone(), std::time::Instant::now()));
-                                open(&format!("{DETAILS}{}", item.id))
+                                steam = Some((item.id, item.name.clone()));
                             }
                         }
                     }
                 }
             });
+        if let Some((id, name)) = steam {
+            b.steam_log = steam_log();
+            b.ready = None;
+            let copied = win::copy_workshop_command(self.hwnd, id);
+            if launch("steam://open/console") {
+                self.notice = if copied {
+                    t(
+                        "Команда скопирована. В консоли Steam нажмите Ctrl+V и Enter.",
+                        "Command copied. Press Ctrl+V and Enter in Steam Console.",
+                    )
+                    .into()
+                } else {
+                    format!(
+                        "{}  download_item 1366800 {id}",
+                        t("Введите в консоли Steam", "Enter in Steam Console")
+                    )
+                };
+                b.watch = Some((id, name, std::time::Instant::now()));
+                b.next_check = now + 1.;
+            } else {
+                self.notice = t(
+                    "Не удалось открыть консоль Steam",
+                    "Could not open Steam Console",
+                )
+                .into();
+            }
+            ui.ctx().request_repaint();
+        }
+        if let Some((slug, name)) = download {
+            b.download = web::Download::new(self.hwnd, slug, name);
+            self.notice = if b.download.is_some() {
+                t("Скачиваем прицел с mod.io…", "Downloading from mod.io…")
+            } else {
+                t("WebView2 недоступен", "WebView2 unavailable")
+            }
+            .into();
+            ui.ctx().request_repaint();
+        }
         if let Some((name, bytes)) = image_action {
             if let Some(mut style) = crate::import::media::standalone(&bytes) {
                 style.Layers[0].size = style.Layers[0].size.min(48);
@@ -919,6 +1004,9 @@ impl App {
             return;
         }
         if let Some((id, path)) = action {
+            if b.ready.as_ref().is_some_and(|(ready, _)| *ready == id) {
+                b.ready = None;
+            }
             let lock = path.parent().and_then(|d| presets::lock_dir(d).ok());
             if lock.is_some()
                 && regular(&path)
@@ -978,6 +1066,23 @@ mod tests {
         assert_eq!(page.pages, 9);
         assert_eq!(page.items.len(), 1);
         assert!(page.items[0].url.is_empty());
+    }
+    #[test]
+    fn download_result_matches_only_new_lines_for_item() {
+        let path = std::env::temp_dir().join(format!("mira-log-{}.txt", std::process::id()));
+        let old = "[AppID 1366800] Download item 7 result : Failure\n";
+        std::fs::write(
+            &path,
+            format!("{old}[AppID 1366800] Download item 8 result : Access Denied\n"),
+        )
+        .unwrap();
+        let log = (path.clone(), old.len() as u64);
+        assert_eq!(steam_failure(Some(&log), 7), None);
+        assert_eq!(
+            steam_failure(Some(&log), 8).as_deref(),
+            Some("Access Denied")
+        );
+        std::fs::remove_file(path).unwrap();
     }
     #[test]
     fn names_and_tags() {

@@ -1736,6 +1736,63 @@ mod tests {
         assert!(!app.c.Layers[0].gif.as_ref().unwrap().playing);
         click!(902., 575.);
         assert!(!app.c.Layers[0].gif.as_ref().unwrap().looping);
+        if std::env::var_os("MIRA_TEST_MODIO").is_some() {
+            use windows_sys::Win32::UI::WindowsAndMessaging::*;
+            unsafe {
+                let class: Vec<u16> = "STATIC\0".encode_utf16().collect();
+                let h = CreateWindowExW(
+                    0,
+                    class.as_ptr(),
+                    class.as_ptr(),
+                    WS_POPUP,
+                    0,
+                    0,
+                    1024,
+                    768,
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut(),
+                );
+                assert!(!h.is_null());
+                app.hwnd = h;
+                click!(430., 103.);
+                click!(143., 238.);
+                let mut msg = std::mem::zeroed();
+                for n in 0..500 {
+                    while PeekMessageW(&mut msg, std::ptr::null_mut(), 0, 0, PM_REMOVE) != 0 {
+                        TranslateMessage(&msg);
+                        DispatchMessageW(&msg);
+                    }
+                    frame(&mut app, vec![], "");
+                    if n == 160 {
+                        frame(&mut app, vec![], "modio-grid");
+                        click!(362., 391.);
+                    }
+                    if n > 160 && app.tab == 0 {
+                        break;
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(32));
+                }
+                assert_eq!(app.tab, 0, "{}", app.notice);
+                let name = &app.document.active.as_ref().unwrap().Name;
+                println!("mod.io import {name}");
+                assert!(!name.starts_with("Imported"));
+                assert!(
+                    Store::open(&dir)
+                        .unwrap()
+                        .list()
+                        .unwrap()
+                        .0
+                        .Items
+                        .Entry
+                        .iter()
+                        .any(|e| &e.Name == name)
+                );
+                app.hwnd = std::ptr::null_mut();
+                DestroyWindow(h);
+            }
+        }
         if std::env::var_os("MIRA_TEST_STEAM").is_some() {
             click!(430., 103.);
             assert_eq!(app.tab, 2);
