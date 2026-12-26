@@ -22,10 +22,16 @@ struct Reader {
     next: Instant,
 }
 impl Reader {
-    fn new(hwnd: HWND, url: &str) -> Option<Self> {
+    fn new(hwnd: HWND, url: &str, offset: Option<usize>) -> Option<Self> {
         let parent = Parent(NonZeroIsize::new(hwnd as isize)?);
         let mut ctx = wry::WebContext::new(Some(data_dir().join("ModioWeb")));
-        let view = wry::WebViewBuilder::new_with_web_context(&mut ctx)
+        let mut builder = wry::WebViewBuilder::new_with_web_context(&mut ctx);
+        if let Some(offset) = offset {
+            builder = builder.with_initialization_script(
+                include_str!("cards.js").replace("MIRA_OFFSET", &offset.to_string()),
+            );
+        }
+        let view = builder
             .with_visible(true)
             .with_bounds(wry::Rect {
                 position: wry::dpi::PhysicalPosition::new(-1600, -1200).into(),
@@ -73,7 +79,6 @@ impl Reader {
     }
 }
 pub struct Panel {
-    url: String,
     reader: Reader,
     request: Option<(usize, mpsc::Sender<Event>)>,
 }
@@ -99,33 +104,31 @@ impl Panel {
             tags,
             ["-popular", "-date_live", "-subscribers_total"][sort]
         );
-        if slot.as_ref().is_none_or(|p| p.url != url) {
-            let Some(reader) = Reader::new(hwnd, &url) else {
-                return false;
-            };
-            *slot = Some(Self {
-                reader,
-                url,
-                request: None,
-            });
-        }
-        let panel = slot.as_mut().unwrap();
-        panel.reader.start = Instant::now();
-        panel.reader.reply = None;
-        panel.request = Some((page, tx));
+        let page = page.max(1);
+        let Some(reader) = Reader::new(hwnd, &url, Some((page - 1) * 30)) else {
+            return false;
+        };
+        *slot = Some(Self {
+            reader,
+            request: Some((page, tx)),
+        });
         true
     }
     pub fn poll(&mut self) {
         let Some((page, _)) = &self.request else {
             return;
         };
-        let js = include_str!("cards.js").replace("PAGE_NUMBER", &page.to_string());
-        let result = self.reader.poll(&js);
+        let offset = (*page - 1) * 30;
+        let result = self.reader.poll("window.miraPage || null");
         if let Ok(None) = result {
             return;
         }
         let (_, tx) = self.request.take().unwrap();
-        let items = result.ok().flatten().and_then(parse);
+        let items = result
+            .ok()
+            .flatten()
+            .filter(|v| v["offset"].as_u64() == Some(offset as u64))
+            .and_then(parse);
         std::thread::spawn(move || super::previews(tx, Local::new(), items));
     }
 }
@@ -180,7 +183,7 @@ pub struct Download {
 impl Download {
     pub fn new(hwnd: HWND, slug: String, name: String) -> Option<Self> {
         Some(Self {
-            reader: Some(Reader::new(hwnd, &format!("{URL}/{slug}"))?),
+            reader: Some(Reader::new(hwnd, &format!("{URL}/{slug}"), None)?),
             slug,
             name,
             result: None,
@@ -269,40 +272,54 @@ fn modio_window() {
             null_mut(),
         );
         assert!(!h.is_null());
-        let (tx, rx) = mpsc::channel();
-        let mut panel = None;
-        assert!(Panel::start(&mut panel, h, "", 0, ["", ""], 2, tx));
-        let mut job = Download::new(h, "mrsavage".into(), "MrSavage".into()).unwrap();
-        let mut downloaded = false;
-        let mut listed = false;
+        let mut last = 0;
+        for requested in [15, 0, 10] {
+            let number = if requested == 0 { last } else { requested };
+            let start = Instant::now();
+            let (tx, rx) = mpsc::channel();
+            let mut panel = None;
+            assert!(Panel::start(&mut panel, h, "", 0, ["", ""], number, tx));
+            let mut job = (number == 15)
+                .then(|| Download::new(h, "mrsavage".into(), "MrSavage".into()).unwrap());
+            let mut downloaded = job.is_none();
+            let mut listed = false;
 
-        let start = std::time::Instant::now();
-        let mut msg = std::mem::zeroed();
-        while start.elapsed() < Duration::from_secs(35) {
-            panel.as_mut().unwrap().poll();
-            if let Ok(Event::List(_, page)) = rx.try_recv() {
-                let p = page.unwrap();
-                println!("{} / {}", p.items.len(), p.count);
-                assert!(!p.items.is_empty());
-                listed = true;
+            let mut msg = std::mem::zeroed();
+            while start.elapsed() < Duration::from_secs(35) {
+                panel.as_mut().unwrap().poll();
+                if let Ok(Event::List(_, page)) = rx.try_recv() {
+                    let p = page.unwrap();
+                    println!(
+                        "p{number}: {} / {} first={} preview={} {:?}",
+                        p.items.len(),
+                        p.count,
+                        p.items[0].slug,
+                        p.items[0].url,
+                        start.elapsed()
+                    );
+                    last = p.pages;
+                    assert_eq!(p.items.len(), (p.count - (number - 1) * 30).min(30));
+                    assert!(!p.items[0].url.is_empty());
+                    listed = true;
+                }
+                if !downloaded && let Some(batch) = job.as_mut().unwrap().poll().unwrap() {
+                    assert!(batch[0].is_some());
+                    println!("downloaded");
+                    downloaded = true;
+                }
+                if listed && downloaded {
+                    break;
+                }
+                while PeekMessageW(&mut msg, null_mut(), 0, 0, PM_REMOVE) != 0 {
+                    TranslateMessage(&msg);
+                    DispatchMessageW(&msg);
+                }
+                std::thread::sleep(Duration::from_millis(10));
             }
-            if !downloaded && let Some(batch) = job.poll().unwrap() {
-                assert!(batch[0].is_some());
-                println!("downloaded");
-                downloaded = true;
-            }
-            if listed && downloaded {
-                break;
-            }
-            while PeekMessageW(&mut msg, null_mut(), 0, 0, PM_REMOVE) != 0 {
-                TranslateMessage(&msg);
-                DispatchMessageW(&msg);
-            }
-            std::thread::sleep(Duration::from_millis(10));
+            assert!(listed && downloaded);
+            drop(job);
+            drop(panel);
         }
-        assert!(listed && downloaded);
-        drop(job);
-        drop(panel);
         DestroyWindow(h);
     }
 }

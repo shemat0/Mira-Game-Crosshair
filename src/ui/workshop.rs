@@ -247,6 +247,7 @@ fn previews(tx: mpsc::Sender<Event>, local: Local, items: Option<Page>) {
 impl Browser {
     fn load(&mut self, local_only: bool, hwnd: HWND) {
         self.refresh = false;
+        self.web = None;
         self.items.clear();
         self.failed = false;
         let (tx, rx) = mpsc::channel();
@@ -289,6 +290,7 @@ impl Browser {
         while let Some(rx) = &self.rx {
             match rx.try_recv() {
                 Ok(Event::List(local, items)) => {
+                    self.web = None;
                     self.local = local;
                     self.failed = items.is_none();
                     if let Some(page) = items {
@@ -554,7 +556,7 @@ impl App {
                 .char_limit(6)
                 .horizontal_align(Align::Center),
         );
-        if edit.lost_focus() {
+        if edit.lost_focus() && target == b.page {
             target = b.jump.parse::<usize>().unwrap_or(b.page).clamp(1, pages);
             b.jump = target.to_string();
         }
@@ -563,14 +565,8 @@ impl App {
             if btn(ui, rect(x + 296., y, 48., 34.), ">", false) {
                 target = b.page + 1
             }
-            if !modio && btn(ui, rect(x + 350., y, 42., 34.), ">>", false) {
+            if btn(ui, rect(x + 350., y, 42., 34.), ">>", false) {
                 target = pages
-            }
-        }
-        if modio {
-            target = target.min(b.page + 1);
-            if edit.lost_focus() {
-                b.jump = target.to_string();
             }
         }
         if target != b.page {

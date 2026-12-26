@@ -1,4 +1,4 @@
-# Crosshair Mira 0.3.0-beta.28
+# Crosshair Mira 0.3.0-beta.29
 
 **English** · [Русский](README.ru.md)
 
@@ -92,7 +92,7 @@ The beta stores settings and presets in `%LOCALAPPDATA%\CrosshairMira`. On first
 
 ## Crosshair sources
 
-**Available crosshairs** opens the mod.io catalog. Search by name, combine one style and one game, and sort by trend, date or subscriptions. Click **Download** to save and apply the preset. Mira reads public cards and download links via Microsoft Edge WebView2 and checks the ZIP in memory. Use the arrows to browse consecutive pages. Click a preview for the original page or import a local ZIP directly.
+**Available crosshairs** opens the mod.io catalog. Search by name, combine one style and one game, and sort by trend, date or subscriptions. Click **Download** to save and apply the preset. Mira reads public cards and download links via Microsoft Edge WebView2 and checks the ZIP in memory. Enter a page number and press Enter or use the arrows. Mira requests only the selected page (up to 30 items). Click a preview for the original page or import a local ZIP directly.
 
 **Installed via Steam** imports files already on disk. Mira does not initiate Steam downloads or modify the clipboard.
 
@@ -130,5 +130,5 @@ To regenerate the bundled widget, run `.\gamebar\build.ps1` with MSVC x64 and Wi
 
 ### SHA-256
 
-- Crosshair Mira.exe  `e0caeea5b757fb93d0e9c1b9d605f4caf6d8bf311147e2c22349b64ed4d175e0`
-- CrosshairMira-Setup.msi  `2269e89ebdc4e45f71c1d4a24937580a4b8e576ea71a54b81fe92068cbdb883c`
+- Crosshair Mira.exe  `5091cb84ed8924f05faa978268e697931560255f1c1ee20e5c4a4daddb83c322`
+- CrosshairMira-Setup.msi  `e4540b67cc335947e787235d6dd12d11c382de609eb6a80bbe33cc62df73948e`
