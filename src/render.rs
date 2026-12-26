@@ -329,55 +329,109 @@ pub fn extent(c: &Config) -> f32 {
     radius * c.editor_scale()
 }
 fn compose(c: &Config, zoom: f32) -> Pixmap {
-    // Max half-width = (512 offset + 1024 / sqrt(2) rotated radius) at 300%.
-    let half = (extent(c) * zoom).ceil().clamp(1., 3711.);
-    let side = half as u32 * 2;
-    let mut out = Pixmap::new(side, side).unwrap();
-    let zoom = zoom * c.editor_scale();
-    for l in c
+    FrameCache::default().draw(c, zoom, &Default::default())
+}
+pub fn frame_extent(c: &Config, frame: &crate::motion::Frame) -> f32 {
+    poses(c, frame).0.ceil() * c.editor_scale()
+}
+type Pose<'a> = (&'a Layer, f32, f32, f32, f32, f32);
+fn poses<'a>(c: &'a Config, frame: &crate::motion::Frame) -> (f32, Vec<Pose<'a>>) {
+    let mut radius = 1f32;
+    let mut transforms = vec![];
+    for (i, l) in c
         .Layers
         .iter()
-        .filter(|l| l.visible && l.opacity > 0 && !l.png.is_empty())
+        .enumerate()
+        .filter(|(_, l)| l.visible && l.opacity > 0 && !l.png.is_empty())
     {
-        let Some(img) = decode(&l.png) else { continue };
-        let (w, h) = img.dimensions();
-        let mut src = Pixmap::new(w, h).unwrap();
-        for (dst, pixel) in src.pixels_mut().iter_mut().zip(img.pixels()) {
-            let [r, g, b, a] = pixel.0;
-            *dst = ColorU8::from_rgba(r, g, b, a).premultiply();
-        }
-        // Downsample premultiplied colours together to retain coverage at the edge.
-        let target = l.size as f32 * zoom;
-        if (l.smooth || l.dot_pixels.is_some()) && w == h && target < w as f32 {
-            let n = target.ceil().max(1.) as u32;
-            let source = image::RgbaImage::from_raw(w, h, src.take()).unwrap();
-            let filtered = image::imageops::resize(&source, n, n, image::imageops::Triangle);
-            src = Pixmap::from_vec(
-                filtered.into_raw(),
-                tiny_skia::IntSize::from_wh(n, n).unwrap(),
-            )
-            .unwrap();
-        }
-        let (w, h) = (src.width(), src.height());
-        let k = target / w.max(h) as f32;
-        let tr = Transform::from_translate(-(w as f32) * 0.5, -(h as f32) * 0.5)
-            .post_scale(k, k)
-            .post_rotate(l.angle as f32)
-            .post_translate(half + l.x as f32 * zoom, half + l.y as f32 * zoom);
-        let paint = PixmapPaint {
-            opacity: l.opacity as f32 / 100.,
-            quality: if (l.smooth || l.dot_pixels.is_some()) || k < 1. || l.angle % 90 != 0 {
-                FilterQuality::Bilinear
-            } else {
-                FilterQuality::Nearest
-            },
-            ..Default::default()
-        };
-        out.draw_pixmap(0, 0, src.as_ref(), &paint, tr, None);
+        let a = frame.get(i).copied().unwrap_or_default();
+        let m = &l.motion;
+        let x = l.x as f32 + m.dx as f32 * a;
+        let y = l.y as f32 + m.dy as f32 * a;
+        let angle = l.angle as f32 + m.turn as f32 * a;
+        let size = (l.size as f32 * (1. + a * (m.scale as f32 / 100. - 1.))).clamp(1., 1024.);
+        let alpha = l.opacity as f32 / 100. * (1. + a * (m.fade as f32 / 100. - 1.));
+        let (sn, cs) = angle.to_radians().sin_cos();
+        radius = radius.max(x.abs().max(y.abs()) + size * 0.5 * (sn.abs() + cs.abs()));
+        transforms.push((l, x, y, angle, size, alpha));
     }
-    out
+    (radius, transforms)
 }
-
+#[derive(Default)]
+pub struct FrameCache {
+    sources: Vec<(String, Pixmap)>,
+}
+impl FrameCache {
+    pub fn draw(&mut self, c: &Config, zoom: f32, frame: &crate::motion::Frame) -> Pixmap {
+        let (radius, transforms) = poses(c, frame);
+        let half = (radius.ceil() * c.editor_scale() * zoom)
+            .ceil()
+            .clamp(1., 3711.);
+        let side = half as u32 * 2;
+        let mut out = Pixmap::new(side, side).unwrap();
+        let zoom = zoom * c.editor_scale();
+        self.sources.truncate(transforms.len());
+        for (index, (l, x, y, angle, size, alpha)) in transforms.into_iter().enumerate() {
+            if self.sources.get(index).is_none_or(|(key, _)| *key != l.png) {
+                let Some(img) = decode(&l.png) else {
+                    self.sources.truncate(index);
+                    continue;
+                };
+                let (w, h) = img.dimensions();
+                let mut src = Pixmap::new(w, h).unwrap();
+                for (dst, pixel) in src.pixels_mut().iter_mut().zip(img.pixels()) {
+                    let [r, g, b, a] = pixel.0;
+                    *dst = ColorU8::from_rgba(r, g, b, a).premultiply();
+                }
+                let entry = (l.png.clone(), src);
+                if index >= self.sources.len() {
+                    self.sources.push(entry);
+                } else {
+                    self.sources[index] = entry;
+                }
+            }
+            let Some((_, src)) = self.sources.get(index) else {
+                continue;
+            };
+            let (w, h) = (src.width(), src.height());
+            let resized;
+            let target = size * zoom;
+            let src = if (l.smooth || l.dot_pixels.is_some()) && target < w.max(h) as f32 {
+                let k = target / w.max(h) as f32;
+                let nw = (w as f32 * k).ceil().max(1.) as u32;
+                let nh = (h as f32 * k).ceil().max(1.) as u32;
+                let source =
+                    image::ImageBuffer::<image::Rgba<u8>, _>::from_raw(w, h, src.data()).unwrap();
+                let filtered = image::imageops::resize(&source, nw, nh, image::imageops::Triangle);
+                resized = Pixmap::from_vec(
+                    filtered.into_raw(),
+                    tiny_skia::IntSize::from_wh(nw, nh).unwrap(),
+                )
+                .unwrap();
+                &resized
+            } else {
+                src
+            };
+            let (w, h) = (src.width(), src.height());
+            let k = target / w.max(h) as f32;
+            let tr = Transform::from_translate(-(w as f32) * 0.5, -(h as f32) * 0.5)
+                .post_scale(k, k)
+                .post_rotate(angle)
+                .post_translate(half + x * zoom, half + y * zoom);
+            let paint = PixmapPaint {
+                opacity: alpha,
+                quality: if (l.smooth || l.dot_pixels.is_some()) || k < 1. || angle % 90. != 0. {
+                    FilterQuality::Bilinear
+                } else {
+                    FilterQuality::Nearest
+                },
+                ..Default::default()
+            };
+            out.draw_pixmap(0, 0, src.as_ref(), &paint, tr, None);
+        }
+        out
+    }
+}
 impl Layer {
     // Store a PNG alongside the editable parameters for older Mira clients.
     pub fn rebuild(&mut self) {

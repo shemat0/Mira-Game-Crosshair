@@ -2,6 +2,7 @@
 mod gamebar;
 mod import;
 mod model;
+mod motion;
 mod presets;
 mod render;
 mod ui;

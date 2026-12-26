@@ -95,6 +95,9 @@ pub(super) fn layer(m: &Value, index: usize, assets: &Assets, budget: &mut u64) 
 
 // Draw into an isolated top-down 32-bit DIB. Only installed fonts are used.
 fn text(m: &Value) -> Option<RgbaImage> {
+    text_at(m, 1)
+}
+fn text_at(m: &Value, factor: i32) -> Option<RgbaImage> {
     let s = m["text"].as_str()?;
     if s.trim().is_empty() || s.len() > 512 || s.chars().any(char::is_control) {
         return None;
@@ -113,11 +116,11 @@ fn text(m: &Value) -> Option<RgbaImage> {
         .unwrap_or("Arial");
     let face: Vec<_> = family.encode_utf16().chain([0]).collect();
     let weight = bounded(&m["fontWeight"], 100., 900., 400.)? as i32;
-    let size = bounded(&m["fontSize"], 1., 256., 16.)?.round() as i32;
-    let spacing = bounded(&m["letterSpacing"], -16., 64., 0.)? as i32;
+    let size = bounded(&m["fontSize"], 1., 256., 16.)?.round() as i32 * factor;
+    let spacing = bounded(&m["letterSpacing"], -16., 64., 0.)? as i32 * factor;
     let blur = bounded(&m["blur"], 0., 32., 0.)?;
     let [r, g, b] = crate::render::rgb(&color(&m["color"])?);
-    let pad = 2 + (blur * 2.).ceil() as i32;
+    let pad = (2 + (blur * 2.).ceil() as i32) * factor;
     let mask = unsafe {
         let dc = CreateCompatibleDC(null_mut());
         if dc.is_null() {
@@ -193,4 +196,49 @@ fn text(m: &Value) -> Option<RgbaImage> {
     Some(RgbaImage::from_fn(mask.width(), mask.height(), |x, y| {
         image::Rgba([r, g, b, mask.get_pixel(x, y)[0]])
     }))
+}
+
+impl Layer {
+    pub fn update_text(&mut self) -> bool {
+        let Some(t) = &mut self.lettering else {
+            return false;
+        };
+        let settings = serde_json::json!({
+            "text": t.value,
+            "fontFamily":crate::model::Lettering::FONTS[t.face as usize],
+            "fontSize":t.px,
+            "fontWeight":if t.bold{700}else{400},
+            "letterSpacing":t.spacing,
+            "color":t.color
+        });
+        let Some(native) = text(&settings) else {
+            return false;
+        };
+        let natural = native.width().max(native.height()).min(1024);
+        let factor = (1024 / natural).clamp(1, 4) as i32;
+        let img = if factor > 1 {
+            text_at(&settings, factor).unwrap_or(native)
+        } else {
+            native
+        };
+        let img = if img.width().max(img.height()) > 1024 {
+            image::DynamicImage::ImageRgba8(img)
+                .resize(1024, 1024, imageops::Triangle)
+                .into_rgba8()
+        } else {
+            img
+        };
+        let ratio = if self.png.is_empty() {
+            1.
+        } else {
+            self.size as f32 / t.natural.max(1) as f32
+        };
+        t.natural = natural as i32;
+        let raster = Layer::image(String::new(), &img);
+        self.size = (natural as f32 * ratio).round().clamp(1., 1024.) as i32;
+        self.png = raster.png;
+        self.canvas = raster.canvas;
+        self.smooth = true;
+        true
+    }
 }

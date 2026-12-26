@@ -167,6 +167,9 @@ pub struct App {
     lib: Option<Library>,
     confirm: Option<(usize, bool)>,
     preview: Option<(Config, TextureHandle)>,
+    pub phase: crate::motion::Frame,
+    pub simulate: bool,
+    preview_cache: FrameCache,
     icons: Vec<TextureHandle>,
     thumbs: std::collections::HashMap<usize, TextureHandle>,
     canvas: Canvas,
@@ -229,6 +232,9 @@ impl App {
             lib: None,
             confirm: None,
             preview: None,
+            phase: Default::default(),
+            simulate: false,
+            preview_cache: Default::default(),
             icons: vec![],
             thumbs: Default::default(),
             canvas: Canvas::default(),
@@ -238,6 +244,9 @@ impl App {
             photo: None,
             saved: None,
         })
+    }
+    pub fn show_motion(&self) -> bool {
+        self.tab == 0 && self.c.Mode == 4 && !self.studio.paint
     }
     pub fn ui_zoom(&self) -> i32 {
         if self.window.maximized {
@@ -285,6 +294,8 @@ impl App {
         self.thumbs.clear();
         self.studio = Default::default();
         self.preview = None;
+        self.preview_cache = Default::default();
+        self.simulate = false;
         if self.c.Mode == 4 && !self.c.Layers.is_empty() {
             self.edit_pixels(None);
         } else {
@@ -394,6 +405,7 @@ impl App {
     }
     fn go(&mut self, tab: i32) {
         self.remove_layer = None;
+        self.simulate = false;
         self.tab = tab;
         self.confirm = None;
         self.capture = false;
@@ -1346,7 +1358,7 @@ mod tests {
         assert_eq!(app.c.Layers[0].size, side + 4);
         app.c.Layers[0].x = 0;
         app.c.Layers[0].y = 0;
-        click!(916., 235.);
+        click!(852., 235.);
         assert_eq!(app.c.Active, 1);
         click!(620., 445.);
         click!(692., 501.);
@@ -1367,7 +1379,7 @@ mod tests {
         assert_eq!(app.c.Layers[0].png, before);
         click!(167., 465.);
         assert_eq!(app.c.Active, 0);
-        click!(377., 732.);
+        click!(332., 732.);
         assert_eq!(app.c.Layers[2].design.as_ref().unwrap().kind, 1);
         click!(865., 700.);
         assert_eq!(app.c.Layers[2].design.as_ref().unwrap().kind, 2);
@@ -1386,7 +1398,7 @@ mod tests {
         assert_eq!(app.c.Active, 2);
         view_width.set(1480);
         frame(&mut app, vec![], "wide");
-        click!(509., 733.);
+        click!(462., 733.);
         frame(&mut app, vec![], "gallery");
         assert_eq!(app.c.Layers.len(), 3);
         click!(628., 457.);
@@ -1613,6 +1625,31 @@ mod tests {
         assert_eq!(app.document.active.as_ref().unwrap().Name, "Mira 4");
         click!(920., 170.);
         assert_eq!(app.c.Mode, 4);
+        click!(536., 735.);
+        let i = app.c.Active;
+        assert!(app.c.Layers[i].lettering.is_some());
+        click!(855., 569.);
+        keypress!(Key::A, ctrl);
+        frame(&mut app, vec![Event::Text("Мира".into())], "");
+        assert_eq!(app.c.Layers[i].lettering.as_ref().unwrap().value, "Мира");
+        click!(918., 686.);
+        assert!(app.c.Layers[i].lettering.as_ref().unwrap().bold);
+        frame(&mut app, vec![], "lettering");
+        click!(936., 235.);
+        click!(810., 342.);
+        assert_eq!(app.c.Layers[i].motion.trigger, 2);
+        let plain = app.raster();
+        app.phase[i] = 1.;
+        let animated = app.preview_cache.draw(&app.c, 1., &app.phase);
+        assert_ne!(plain.width(), animated.width());
+        frame(&mut app, vec![], "animation");
+        let share = dir.join("motion.mira");
+        presets::export(&share, &app.c).unwrap();
+        let reread = presets::import(&share).unwrap().remove(0).unwrap().1;
+        assert_eq!(reread.Layers, app.c.Layers);
+        app.phase[i] = 0.;
+        click!(786., 235.);
+        keypress!(Key::Delete, Modifiers::NONE);
         let source = app.c.Layers[app.c.Active].clone();
         let initial_count = app.c.Layers.len();
         for count in initial_count + 1..=MAX_LAYERS {

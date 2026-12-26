@@ -2,6 +2,8 @@ use super::*;
 #[derive(Default)]
 pub(super) struct Studio {
     pub(super) paint: bool,
+    animation: bool,
+    last_frame: crate::motion::Frame,
     zoom: f32,
     pan: Vec2,
     pub(super) thumbs: Vec<(String, Option<TextureHandle>)>,
@@ -109,6 +111,8 @@ impl App {
     }
     fn select_layer(&mut self, i: usize) {
         self.c.Active = i;
+        self.studio.animation = false;
+        self.simulate = false;
         self.studio.paint = self.c.Layers[i].design.is_none() && self.c.Layers[i].png.is_empty();
         self.studio.scroll = true;
         self.remove_layer = None;
@@ -363,289 +367,332 @@ impl App {
             self.add_layer(Layer::image(t("Прицел", "Crosshair").into(), &rgba(&p)));
         }
         let i = self.c.Active;
-        let param = self.c.Layers[i].design.is_some();
-        let drawing = self.studio.paint && !param;
-        for (n, title) in [t("Дизайн", "Design"), t("Рисование", "Paint")]
-            .iter()
-            .enumerate()
+        let param = self.c.Layers[i].design.is_some() || self.c.Layers[i].lettering.is_some();
+        let current = if self.studio.animation {
+            2
+        } else if self.studio.paint && !param {
+            1
+        } else {
+            0
+        };
+        for (n, title) in [
+            t("Дизайн", "Design"),
+            t("Рисунок", "Paint"),
+            t("Анимация", "Animation"),
+        ]
+        .iter()
+        .enumerate()
         {
-            if btn(
-                ui,
-                rect(764. + dx + 106. * n as f32, 218., 100., 33.),
-                title,
-                drawing == (n == 1),
-            ) {
+            let r = rect(
+                760. + dx + 70. * n as f32,
+                218.,
+                if n == 2 { 76. } else { 66. },
+                33.,
+            );
+            let clicked = btn(ui, r, "", current == n);
+            center(ui, r, title, 12., if current == n { MINT } else { WHITE });
+            if clicked {
                 if param && n == 1 {
                     self.new_layer();
                     ui.ctx().request_repaint();
                     return;
                 }
                 self.studio.paint = n == 1;
+                self.studio.animation = n == 2;
+                self.simulate = false;
                 ui.ctx().request_repaint();
             }
         }
-        let output_scale = self.c.editor_scale();
-        let layer = &mut self.c.Layers[i];
-        ui.place(
-            rect(764. + dx, 264., 206., 30.),
-            TextEdit::singleline(&mut layer.name)
-                .char_limit(24)
-                .hint_text(t("Имя слоя", "Layer name")),
-        );
-        field(ui, 764. + dx, 314., "X", &mut layer.x, -512..=512, " px");
-        field(ui, 872. + dx, 314., "Y", &mut layer.y, -512..=512, " px");
-        field(
-            ui,
-            764. + dx,
-            376.,
-            t("Размер", "Size"),
-            &mut layer.size,
-            1..=1024,
-            " px",
-        );
-        field(
-            ui,
-            872. + dx,
-            376.,
-            t("Поворот", "Rotation"),
-            &mut layer.angle,
-            0..=360,
-            "°",
-        );
-        line(ui, 764. + dx, 434., 206.);
-        if self.studio.paint && !param {
-            self.edit_pixels(Some(ui));
-            color(ui, 711., &mut self.c.Color);
-            text(ui, 245. + dx / 2., 735. + dy, t("Зум", "Zoom"), 13., MUTED);
+        if self.studio.animation {
+            animation_panel(ui, dx, en, &mut self.c.Layers[i], &mut self.simulate);
+            self.design_view(ui);
         } else {
+            let output_scale = self.c.editor_scale();
+            let layer = &mut self.c.Layers[i];
+            ui.place(
+                rect(764. + dx, 264., 206., 30.),
+                TextEdit::singleline(&mut layer.name)
+                    .char_limit(24)
+                    .hint_text(t("Имя слоя", "Layer name")),
+            );
+            field(ui, 764. + dx, 314., "X", &mut layer.x, -512..=512, " px");
+            field(ui, 872. + dx, 314., "Y", &mut layer.y, -512..=512, " px");
             field(
                 ui,
                 764. + dx,
-                454.,
-                t("Видимость", "Opacity"),
-                &mut layer.opacity,
-                0..=100,
-                "%",
+                376.,
+                t("Размер", "Size"),
+                &mut layer.size,
+                1..=1024,
+                " px",
             );
-            if let Some(d) = &mut layer.design {
-                let old = d.clone();
+            field(
+                ui,
+                872. + dx,
+                376.,
+                t("Поворот", "Rotation"),
+                &mut layer.angle,
+                0..=360,
+                "°",
+            );
+            line(ui, 764. + dx, 434., 206.);
+            if self.studio.paint && !param {
+                self.edit_pixels(Some(ui));
+                color(ui, 711., &mut self.c.Color);
+                text(ui, 245. + dx / 2., 735. + dy, t("Зум", "Zoom"), 13., MUTED);
+            } else {
                 field(
                     ui,
-                    872. + dx,
+                    764. + dx,
                     454.,
-                    t("Размытие", "Blur"),
-                    &mut d.blur,
-                    0..=12,
-                    " px",
+                    t("Видимость", "Opacity"),
+                    &mut layer.opacity,
+                    0..=100,
+                    "%",
                 );
-                color(ui, 510., &mut d.color);
-                let cross = d.kind == 0;
-                field(
-                    ui,
-                    764. + dx,
-                    557.,
-                    if cross {
-                        t("Длина", "Length")
-                    } else {
-                        t("Ширина", "Width")
-                    },
-                    &mut d.length,
-                    1..=128,
-                    " px",
-                );
-                field(
-                    ui,
-                    872. + dx,
-                    557.,
-                    if cross {
-                        t("Толщина", "Thickness")
-                    } else {
-                        t("Высота", "Height")
-                    },
-                    &mut d.width,
-                    1..=128,
-                    " px",
-                );
-                field(
-                    ui,
-                    764. + dx,
-                    617.,
-                    t("Обводка", "Outline"),
-                    &mut d.outline,
-                    0..=8,
-                    " px",
-                );
-                if cross {
+                if layer.lettering.is_some() {
+                    text_panel(ui, dx, en, layer);
+                } else if let Some(d) = &mut layer.design {
+                    let old = d.clone();
                     field(
                         ui,
                         872. + dx,
-                        617.,
-                        t("Отступ", "Gap"),
-                        &mut d.gap,
-                        0..=64,
+                        454.,
+                        t("Размытие", "Blur"),
+                        &mut d.blur,
+                        0..=12,
+                        " px",
+                    );
+                    color(ui, 510., &mut d.color);
+                    let cross = d.kind == 0;
+                    field(
+                        ui,
+                        764. + dx,
+                        557.,
+                        if cross {
+                            t("Длина", "Length")
+                        } else {
+                            t("Ширина", "Width")
+                        },
+                        &mut d.length,
+                        1..=128,
+                        " px",
+                    );
+                    field(
+                        ui,
+                        872. + dx,
+                        557.,
+                        if cross {
+                            t("Толщина", "Thickness")
+                        } else {
+                            t("Высота", "Height")
+                        },
+                        &mut d.width,
+                        1..=128,
                         " px",
                     );
                     field(
                         ui,
                         764. + dx,
-                        681.,
-                        t("Точка", "Center dot"),
-                        &mut d.dot,
-                        0..=48,
+                        617.,
+                        t("Обводка", "Outline"),
+                        &mut d.outline,
+                        0..=8,
                         " px",
                     );
-                    if btn(
-                        ui,
-                        rect(872. + dx, 674., 98., 31.),
-                        t("Скруглить", "Round"),
-                        d.round,
-                    ) {
-                        d.round = !d.round;
-                    }
-                    if btn(
-                        ui,
-                        rect(872. + dx, 711., 98., 31.),
-                        t("Верх", "Top arm"),
-                        d.top,
-                    ) {
-                        d.top = !d.top;
-                    }
-                } else {
-                    for (n, s) in [t("Прям.", "Rect"), t("Овал", "Oval"), t("Треуг.", "Tri")]
-                        .iter()
-                        .enumerate()
-                    {
+                    if cross {
+                        field(
+                            ui,
+                            872. + dx,
+                            617.,
+                            t("Отступ", "Gap"),
+                            &mut d.gap,
+                            0..=64,
+                            " px",
+                        );
+                        field(
+                            ui,
+                            764. + dx,
+                            681.,
+                            t("Точка", "Center dot"),
+                            &mut d.dot,
+                            0..=48,
+                            " px",
+                        );
                         if btn(
                             ui,
-                            rect(764. + dx + n as f32 * 70., 682., 65., 33.),
-                            s,
-                            d.kind == n as i32 + 1,
+                            rect(872. + dx, 674., 98., 31.),
+                            t("Скруглить", "Round"),
+                            d.round,
                         ) {
-                            d.kind = n as i32 + 1;
+                            d.round = !d.round;
+                        }
+                        if btn(
+                            ui,
+                            rect(872. + dx, 711., 98., 31.),
+                            t("Верх", "Top arm"),
+                            d.top,
+                        ) {
+                            d.top = !d.top;
+                        }
+                    } else {
+                        for (n, s) in [t("Прям.", "Rect"), t("Овал", "Oval"), t("Треуг.", "Tri")]
+                            .iter()
+                            .enumerate()
+                        {
+                            if btn(
+                                ui,
+                                rect(764. + dx + n as f32 * 70., 682., 65., 33.),
+                                s,
+                                d.kind == n as i32 + 1,
+                            ) {
+                                d.kind = n as i32 + 1;
+                            }
                         }
                     }
-                }
-                if *d != old {
-                    layer.rebuild();
-                }
-            } else {
-                if btn(
-                    ui,
-                    rect(872. + dx, 466., 98., 30.),
-                    t("В центр", "Center"),
-                    false,
-                ) {
-                    layer.x = 0;
-                    layer.y = 0;
-                }
-                if let Some(dot) = layer.dot_pixels {
-                    let ratio = dot * output_scale / layer.canvas.Width.max(1) as f32;
-                    let mut diameter = ratio * layer.size as f32;
-                    text(
-                        ui,
-                        764. + dx,
-                        540.,
-                        t("Диаметр точки", "Dot diameter"),
-                        14.,
-                        WHITE,
-                    );
-                    if ui
-                        .place(
-                            rect(764. + dx, 556., 100., 30.),
-                            DragValue::new(&mut diameter)
-                                .range(ratio..=ratio * 1024.)
-                                .speed(0.1)
-                                .fixed_decimals(1)
-                                .suffix(" px"),
-                        )
-                        .changed()
-                    {
-                        layer.size = (diameter / ratio).round().clamp(1., 1024.) as i32;
+                    if *d != old {
+                        layer.rebuild();
                     }
-                    text(
-                        ui,
-                        764. + dx,
-                        609.,
-                        t("На экране, с учётом", "On screen, including"),
-                        14.,
-                        MUTED,
-                    );
-                    text(
-                        ui,
-                        764. + dx,
-                        631.,
-                        t("масштаба прицела.", "crosshair scaling."),
-                        14.,
-                        MUTED,
-                    );
-                    text(
-                        ui,
-                        764. + dx,
-                        665.,
-                        t("Свечение меняется", "Glow scales with"),
-                        14.,
-                        MUTED,
-                    );
-                    text(
-                        ui,
-                        764. + dx,
-                        687.,
-                        t("вместе с точкой.", "the dot."),
-                        14.,
-                        MUTED,
-                    );
                 } else {
-                    text(
+                    if btn(
                         ui,
-                        764. + dx,
-                        542.,
-                        t("Пиксельный слой", "Pixel layer"),
-                        17.,
-                        WHITE,
-                    );
-                    text(
-                        ui,
-                        764. + dx,
-                        575.,
-                        t("Откройте «Рисование»,", "Switch to Paint to draw,"),
-                        14.,
-                        MUTED,
-                    );
-                    text(
-                        ui,
-                        764. + dx,
-                        598.,
-                        t("чтобы рисовать или менять", "erase pixels or change"),
-                        14.,
-                        MUTED,
-                    );
-                    text(
-                        ui,
-                        764. + dx,
-                        621.,
-                        t("размер холста.", "the canvas size."),
-                        14.,
-                        MUTED,
-                    );
+                        rect(872. + dx, 466., 98., 30.),
+                        t("В центр", "Center"),
+                        false,
+                    ) {
+                        layer.x = 0;
+                        layer.y = 0;
+                    }
+                    if let Some(dot) = layer.dot_pixels {
+                        let ratio = dot * output_scale / layer.canvas.Width.max(1) as f32;
+                        let mut diameter = ratio * layer.size as f32;
+                        text(
+                            ui,
+                            764. + dx,
+                            540.,
+                            t("Диаметр точки", "Dot diameter"),
+                            14.,
+                            WHITE,
+                        );
+                        if ui
+                            .place(
+                                rect(764. + dx, 556., 100., 30.),
+                                DragValue::new(&mut diameter)
+                                    .range(ratio..=ratio * 1024.)
+                                    .speed(0.1)
+                                    .fixed_decimals(1)
+                                    .suffix(" px"),
+                            )
+                            .changed()
+                        {
+                            layer.size = (diameter / ratio).round().clamp(1., 1024.) as i32;
+                        }
+                        text(
+                            ui,
+                            764. + dx,
+                            609.,
+                            t("На экране, с учётом", "On screen, including"),
+                            14.,
+                            MUTED,
+                        );
+                        text(
+                            ui,
+                            764. + dx,
+                            631.,
+                            t("масштаба прицела.", "crosshair scaling."),
+                            14.,
+                            MUTED,
+                        );
+                        text(
+                            ui,
+                            764. + dx,
+                            665.,
+                            t("Свечение меняется", "Glow scales with"),
+                            14.,
+                            MUTED,
+                        );
+                        text(
+                            ui,
+                            764. + dx,
+                            687.,
+                            t("вместе с точкой.", "the dot."),
+                            14.,
+                            MUTED,
+                        );
+                    } else {
+                        text(
+                            ui,
+                            764. + dx,
+                            542.,
+                            t("Пиксельный слой", "Pixel layer"),
+                            17.,
+                            WHITE,
+                        );
+                        text(
+                            ui,
+                            764. + dx,
+                            575.,
+                            t("Откройте «Рисование»,", "Switch to Paint to draw,"),
+                            14.,
+                            MUTED,
+                        );
+                        text(
+                            ui,
+                            764. + dx,
+                            598.,
+                            t("чтобы рисовать или менять", "erase pixels or change"),
+                            14.,
+                            MUTED,
+                        );
+                        text(
+                            ui,
+                            764. + dx,
+                            621.,
+                            t("размер холста.", "the canvas size."),
+                            14.,
+                            MUTED,
+                        );
+                    }
                 }
+                self.design_view(ui);
             }
-            self.design_view(ui);
         }
         // Keep the preview texture within egui's 2048 px limit at large output sizes.
-        let detail = if self
-            .c
-            .Layers
-            .iter()
-            .any(|l| l.visible && (l.smooth || l.dot_pixels.is_some()))
+        let detail =
+            if self.c.Layers.iter().any(|l| {
+                l.visible && ((l.smooth && l.lettering.is_none()) || l.dot_pixels.is_some())
+            }) {
+                16.
+            } else if self
+                .c
+                .Layers
+                .iter()
+                .any(|l| l.visible && l.lettering.is_some())
+            {
+                4.
+            } else {
+                1.
+            };
+        let bound = crate::render::frame_extent(&self.c, &self.phase).max(extent(&self.c));
+        let preview_scale = (1023. / bound).min(detail);
+        if self.studio.last_frame != self.phase
+            || self.preview.as_ref().is_none_or(|(c, _)| c != &self.c)
         {
-            16.
-        } else {
-            1.
-        };
-        let preview_scale = (1023. / extent(&self.c)).min(detail);
-        if self.preview.as_ref().is_none_or(|(c, _)| c != &self.c) {
-            let pix = render(&self.c, None, preview_scale);
-            self.preview = Some((self.c.clone(), texture(ui, &pix)));
+            self.studio.last_frame = self.phase;
+            let pix = self.preview_cache.draw(&self.c, preview_scale, &self.phase);
+            if let Some((c, tex)) = &mut self.preview
+                && *c == self.c
+            {
+                tex.set(
+                    ColorImage::from_rgba_premultiplied(
+                        [pix.width() as usize, pix.height() as usize],
+                        pix.data(),
+                    ),
+                    TextureOptions::NEAREST,
+                );
+            } else {
+                self.preview = Some((self.c.clone(), texture(ui, &pix)));
+            }
         }
         let tex = &self.preview.as_ref().unwrap().1;
         let mini = rect(42., 660. + dy, 169., 83.);
@@ -946,23 +993,22 @@ impl App {
                 layer.y = (y + d.y.round() as i32).clamp(-512, 512);
             }
         }
+        let wide = extra(ui) >= 86.;
+        let step = if wide { 84. } else { 68. };
+        let start = board(ui).center().x - (step * 5. + 164.) / 2.;
         for (n, title) in [
             t("+ Прицел", "+ Sight"),
             t("+ Прямоуг.", "+ Rect"),
             t("+ Эллипс", "+ Ellipse"),
-            t("+ Треуг.", "+ Triangle"),
+            t("+ Треуг.", "+ Tri"),
+            t("+ Текст", "+ Text"),
         ]
         .iter()
         .enumerate()
         {
-            let r = rect(
-                234. + extra(ui) / 2. + n as f32 * 84.,
-                718. + vertical(ui),
-                80.,
-                34.,
-            );
+            let r = rect(start + n as f32 * step, 718. + vertical(ui), step - 4., 34.);
             let clicked = btn(ui, r, "", false);
-            let p = r.center() - vec2(28., 0.);
+            let p = pos2(r.left() + 11., r.center().y);
             let stroke = Stroke::new(1.5f32, MINT);
             match n {
                 0 => {
@@ -984,6 +1030,15 @@ impl App {
                 2 => {
                     ui.painter().circle_stroke(p, 6.5, stroke);
                 }
+                4 => {
+                    ui.painter().text(
+                        p,
+                        Align2::CENTER_CENTER,
+                        "T",
+                        FontId::proportional(17.),
+                        MINT,
+                    );
+                }
                 _ => {
                     ui.painter().add(Shape::closed_line(
                         vec![p - vec2(0., 7.), p + vec2(7., 6.), p + vec2(-7., 6.)],
@@ -993,15 +1048,30 @@ impl App {
             }
             text(
                 ui,
-                r.left() + 23.,
+                r.left() + if wide { 23. } else { 20. },
                 r.center().y,
                 title.trim_start_matches("+ "),
-                13.,
+                if wide { 13. } else { 11. },
                 WHITE,
             );
             if clicked {
                 if n == 0 {
                     self.studio.gallery = true;
+                } else if n == 4 {
+                    let mut layer = Layer::blank(t("Текст", "Text").into());
+                    layer.lettering = Some(Lettering {
+                        natural: 1,
+                        value: layer.name.clone(),
+                        face: 0,
+                        px: 24,
+                        bold: false,
+                        spacing: 0,
+                        color: self.c.Color.clone(),
+                    });
+                    if layer.update_text() {
+                        self.add_layer(layer);
+                        ui.ctx().request_repaint();
+                    }
                 } else {
                     self.add_layer(self.geometry(n as i32));
                 }
@@ -1009,7 +1079,7 @@ impl App {
         }
         if btn(
             ui,
-            rect(570. + extra(ui) / 2., 718. + vertical(ui), 168., 34.),
+            rect(start + step * 5., 718. + vertical(ui), 164., 34.),
             t("Отцентровать камеру", "Center camera"),
             false,
         ) {
@@ -1029,7 +1099,7 @@ impl App {
         let c = view.center() + self.studio.pan + vec2(layer.x as f32, layer.y as f32) * k;
         let box_rect = Rect::from_center_size(c, layer_half(layer, k) * 2.);
         let blue = Color32::from_rgb(64, 131, 246);
-        if layer.visible {
+        if layer.visible && !self.studio.animation {
             p.rect_stroke(box_rect, 0., Stroke::new(1.4f32, blue), StrokeKind::Outside);
             for pt in [
                 box_rect.left_top(),
@@ -1058,7 +1128,7 @@ impl App {
                 p.rect_filled(label.expand2(vec2(6., 3.)), 3., blue);
                 p.galley(label.min, galley, Color32::WHITE);
             }
-        } else {
+        } else if !layer.visible {
             center(
                 ui,
                 view,
@@ -1074,8 +1144,9 @@ impl App {
             FontId::proportional(13.),
             MUTED,
         );
+        ruler(ui, view, self.studio.zoom);
         p.text(
-            view.left_bottom() + vec2(12., -10.),
+            view.left_bottom() + vec2(126., -10.),
             Align2::LEFT_BOTTOM,
             l(
                 self.c.English,
@@ -1093,4 +1164,222 @@ fn layer_half(layer: &Layer, k: f32) -> Vec2 {
     let h = layer.canvas.Height as f32;
     vec2(w * b.abs() + h * a.abs(), h * b.abs() + w * a.abs())
         * (layer.size as f32 * k * 0.5 / w.max(h))
+}
+
+pub(super) fn ruler(ui: &Ui, view: Rect, scale: f32) {
+    let units = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000]
+        .into_iter()
+        .take_while(|n| *n as f32 * scale <= 98.)
+        .last()
+        .unwrap_or(1);
+    let p = ui.painter_at(view);
+    let a = view.left_bottom() + vec2(12., -12.);
+    let b = a + vec2(units as f32 * scale, 0.);
+    let color = Color32::from_rgb(190, 205, 216);
+    p.rect_filled(
+        rect(a.x - 5., a.y - 23., b.x - a.x + 12., 30.),
+        4.,
+        Color32::from_black_alpha(130),
+    );
+    p.text(
+        a - vec2(0., 4.),
+        Align2::LEFT_BOTTOM,
+        format!("{units} px"),
+        FontId::proportional(11.),
+        color,
+    );
+    p.line_segment([a, b], (1., color));
+    for end in [a, b] {
+        p.line_segment([end - vec2(0., 4.), end + vec2(0., 4.)], (1., color));
+    }
+}
+fn text_panel(ui: &mut Ui, dx: f32, en: bool, layer: &mut Layer) {
+    let t = |a, b| l(en, a, b);
+    let data = layer.lettering.as_mut().unwrap();
+    let old = data.clone();
+    field(
+        ui,
+        872. + dx,
+        454.,
+        t("Кегль", "Font size"),
+        &mut data.px,
+        6..=80,
+        " px",
+    );
+    color(ui, 510., &mut data.color);
+    let edit = ui.place(
+        rect(764. + dx, 555., 206., 32.),
+        TextEdit::singleline(&mut data.value)
+            .hint_text(t("Введите текст", "Enter text"))
+            .char_limit(36),
+    );
+    if edit.lost_focus() && data.value.trim().is_empty() {
+        data.value = t("Текст", "Text").into();
+    }
+    let mut fonts = ui.new_child(UiBuilder::new().max_rect(rect(764. + dx, 602., 206., 32.)));
+    fonts.spacing_mut().interact_size.y = 30.;
+    ComboBox::from_id_salt("font")
+        .width(206.)
+        .selected_text(Lettering::FONTS[data.face as usize])
+        .show_ui(&mut fonts, |ui| {
+            for (n, font) in Lettering::FONTS.iter().enumerate() {
+                ui.selectable_value(&mut data.face, n as u8, *font);
+            }
+        });
+    field(
+        ui,
+        764. + dx,
+        659.,
+        t("Интервал", "Spacing"),
+        &mut data.spacing,
+        0..=12,
+        " px",
+    );
+    if btn(
+        ui,
+        rect(872. + dx, 672., 98., 28.),
+        t("Жирный", "Bold"),
+        data.bold,
+    ) {
+        data.bold = !data.bold;
+    }
+    if *data != old && !data.value.trim().is_empty() && !layer.update_text() {
+        layer.lettering = Some(old);
+    }
+}
+fn animation_panel(ui: &mut Ui, dx: f32, en: bool, layer: &mut Layer, simulate: &mut bool) {
+    let t = |a, b| l(en, a, b);
+    let x = 764. + dx;
+    let m = &mut layer.motion;
+    text(ui, x, 277., t("Условие запуска", "Trigger"), 15., WHITE);
+    for (i, label) in [
+        t("Выкл", "Off"),
+        t("Авто", "Auto"),
+        t("Стрельба", "Fire"),
+        t("Прицеливание", "Aim"),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let r = rect(
+            x + (i % 2) as f32 * 106.,
+            294. + (i / 2) as f32 * 37.,
+            100.,
+            31.,
+        );
+        let selected = m.trigger == i as u8;
+        let clicked = btn(ui, r, "", selected);
+        center(ui, r, label, 13., if selected { MINT } else { WHITE });
+        if clicked {
+            m.trigger = i as u8;
+            *simulate = false;
+        }
+    }
+    let hint = match m.trigger {
+        1 => t("Непрерывный цикл", "Plays continuously"),
+        2 => t("Удержание ЛКМ", "Hold left mouse button"),
+        3 => t("Удержание ПКМ", "Hold right mouse button"),
+        _ => t("Выберите условие", "Choose a trigger"),
+    };
+    text(ui, x, 383., hint, 13., MUTED);
+    line(ui, x, 403., 206.);
+    field(
+        ui,
+        x,
+        425.,
+        t("Время", "Duration"),
+        &mut m.duration,
+        40..=10000,
+        t(" мс", " ms"),
+    );
+    field(
+        ui,
+        x + 108.,
+        425.,
+        t("Задержка", "Delay"),
+        &mut m.delay,
+        0..=5000,
+        t(" мс", " ms"),
+    );
+    field(
+        ui,
+        x,
+        483.,
+        t("Масштаб", "Scale"),
+        &mut m.scale,
+        1..=300,
+        "%",
+    );
+    field(
+        ui,
+        x + 108.,
+        483.,
+        t("Поворот", "Rotation"),
+        &mut m.turn,
+        -360..=360,
+        "°",
+    );
+    field(
+        ui,
+        x,
+        541.,
+        t("Сдвиг X", "Offset X"),
+        &mut m.dx,
+        -512..=512,
+        " px",
+    );
+    field(
+        ui,
+        x + 108.,
+        541.,
+        t("Сдвиг Y", "Offset Y"),
+        &mut m.dy,
+        -512..=512,
+        " px",
+    );
+    field(
+        ui,
+        x,
+        599.,
+        t("Видимость", "Opacity"),
+        &mut m.fade,
+        0..=100,
+        "%",
+    );
+    if m.trigger >= 2
+        && btn(
+            ui,
+            rect(x + 108., 612., 98., 28.),
+            t("Повтор", "Loop"),
+            m.repeat,
+        )
+    {
+        m.repeat = !m.repeat;
+    }
+    if m.trigger >= 2 {
+        let r = rect(x, 660., 206., 34.);
+        *simulate = ui
+            .interact(r, ui.id().with("test-motion"), Sense::click_and_drag())
+            .is_pointer_button_down_on();
+        ui.painter()
+            .rect_filled(r, 6., if *simulate { ACTIVE } else { TILE });
+        center(
+            ui,
+            r,
+            t("Удерживать для теста", "Hold to preview"),
+            14.,
+            MINT,
+        );
+    } else {
+        *simulate = false;
+    }
+    if btn(
+        ui,
+        rect(x, 706., 206., 32.),
+        t("Сбросить анимацию", "Reset animation"),
+        false,
+    ) {
+        *m = Default::default();
+        *simulate = false;
+    }
 }

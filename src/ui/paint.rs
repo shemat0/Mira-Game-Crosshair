@@ -417,6 +417,7 @@ impl Canvas {
                 .range(1..=max)
                 .suffix("×"),
         );
+        super::layers::ruler(ui, view, cell);
         self.settings(ui, c);
     }
 }

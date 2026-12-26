@@ -68,7 +68,77 @@ impl Design {
     }
 }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct Lettering {
+    pub natural: i32,
+    pub value: String,
+    pub face: u8,
+    pub px: i32,
+    pub bold: bool,
+    pub spacing: i32,
+    pub color: String,
+}
+impl Lettering {
+    pub const FONTS: [&'static str; 5] = ["Segoe UI", "Arial", "Consolas", "Georgia", "Impact"];
+    fn normalize(&mut self) {
+        self.value.retain(|c| !c.is_control());
+        self.value = self.value.chars().take(36).collect();
+        self.natural = self.natural.clamp(1, 1024);
+        self.face = self.face.min(4);
+        self.px = self.px.clamp(6, 80);
+        self.spacing = self.spacing.clamp(0, 12);
+        self.color = crate::render::hex(crate::render::rgb(&self.color));
+    }
+}
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Motion {
+    // 0 off, 1 automatic, 2 left mouse, 3 right mouse
+    pub trigger: u8,
+    pub duration: i32,
+    pub delay: i32,
+    pub repeat: bool,
+    pub scale: i32,
+    pub turn: i32,
+    pub dx: i32,
+    pub dy: i32,
+    pub fade: i32,
+}
+impl Default for Motion {
+    fn default() -> Self {
+        Self {
+            trigger: 0,
+            duration: 400,
+            delay: 0,
+            repeat: false,
+            scale: 135,
+            turn: 0,
+            dx: 0,
+            dy: 0,
+            fade: 100,
+        }
+    }
+}
+impl Motion {
+    fn normalize(&mut self) {
+        self.trigger = self.trigger.min(3);
+        self.duration = self.duration.clamp(40, 10000);
+        self.delay = self.delay.clamp(0, 5000);
+        self.scale = self.scale.clamp(1, 300);
+        self.turn = self.turn.clamp(-360, 360);
+        self.dx = self.dx.clamp(-512, 512);
+        self.dy = self.dy.clamp(-512, 512);
+        self.fade = self.fade.clamp(0, 100);
+    }
+    pub fn off(&self) -> bool {
+        self == &Self::default()
+    }
+}
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Layer {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lettering: Option<Lettering>,
+    #[serde(default, skip_serializing_if = "Motion::off")]
+    pub motion: Motion,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub design: Option<Design>,
     pub name: String,
@@ -91,6 +161,8 @@ impl Layer {
         Self {
             name,
             design: None,
+            lettering: None,
+            motion: Motion::default(),
             png: String::new(),
             dot_pixels: None,
             smooth: false,
@@ -113,6 +185,10 @@ impl Layer {
         layer
     }
     pub fn normalize(&mut self) {
+        self.motion.normalize();
+        if let Some(t) = &mut self.lettering {
+            t.normalize();
+        }
         if let Some(d) = &mut self.design {
             d.normalize();
         }

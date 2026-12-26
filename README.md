@@ -1,4 +1,4 @@
-# Crosshair Mira 0.3.0-beta.21
+# Crosshair Mira 0.3.0-beta.22
 
 **English** · [Русский](README.ru.md)
 
@@ -34,6 +34,14 @@ Click the gear at the top center of the editor. Choose English or Russian to swi
 - **Simple** offers six quick shapes plus controls for lines, a center dot and a ring.
 - **Advanced** gives inner and outer lines separate lengths, thicknesses, gaps, angles and opacity. Enable separate horizontal and vertical lengths to adjust each axis. Scroll down for more controls.
 - **Editor** combines up to 16 layers. Select a layer on the left. In **Design**, drag to move it or pull a corner to resize it. Use the wheel to zoom, right-drag to pan and **Center camera** to restore the full view.
+
+### Text, ruler and animation
+
+Choose **Text** beside the triangle to add an editable line of up to 36 characters. In **Design**, adjust the font, size, colour, weight and spacing. The lower-left ruler measures output pixels in Design and canvas pixels in Paint.
+
+Select a layer and open **Animation**. Auto loops continuously. Fire responds to holding the left mouse button and Aim to holding the right while another window is active. This works across apps without reading game state. Release to return to the original pose. Loop repeats while held. Hold the preview button to test inside Mira.
+
+Duration controls one direction of travel. Scale and opacity multiply the starting values. Rotation and position are offsets. Presets retain these controls per layer. Crosshair X animations are not converted automatically.
 
 ### Working with presets
 
@@ -110,5 +118,5 @@ To regenerate the bundled widget, run `.\gamebar\build.ps1` with MSVC x64 and Wi
 
 ### SHA-256
 
-- Crosshair Mira.exe  `83c3ed2ea7bc7088d31467f1ba61a2808b49dbdcba4171c94b0a38d8c1487fc9`
-- CrosshairMira-Setup.msi  `9a24445eae50cc7e4613ddc9f40619bed62246451f2fe66b590d84aee34069c2`
+- Crosshair Mira.exe  `fec98af889799316b53c361df5d51590b907d2bec1a7eb658d2e8540d864660e`
+- CrosshairMira-Setup.msi  `c41be38a6771b23b78bf1d20e112c4d8b624430be3cda40efbfee8232ebe8b45`

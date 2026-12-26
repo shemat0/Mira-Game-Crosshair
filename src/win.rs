@@ -521,6 +521,11 @@ pub fn start(auto: bool, hidden: bool) {
         let mut moving = false;
         let mut origin = None;
         let mut last: Option<Config> = None;
+        let mut player = crate::motion::Player::default();
+        let mut frames = crate::render::FrameCache::default();
+        let mut ticking = false;
+        let mut frame_changed = false;
+        let animation_clock = Instant::now();
         let bar_path = crate::gamebar::path();
         let mut bridge = None;
         let mut pinned = false;
@@ -723,7 +728,29 @@ pub fn start(auto: bool, hidden: bool) {
                 last = None;
             }
             if !app.choice {
-                if last.as_ref() != Some(&app.c) {
+                let changed = last.as_ref() != Some(&app.c);
+                let animate = !moving
+                    && app.c.Mode == 4
+                    && (app.c.Visible || (!in_tray && IsIconic(h) == 0 && app.show_motion()))
+                    && app
+                        .c
+                        .Layers
+                        .iter()
+                        .any(|l| l.visible && l.motion.trigger != 0);
+                if animate != ticking {
+                    ticking = animate;
+                    if ticking {
+                        SetTimer(h, 4, 30, None);
+                    } else {
+                        KillTimer(h, 4);
+                        player = Default::default();
+                        frames = Default::default();
+                        app.phase = Default::default();
+                        frame_changed = true;
+                    }
+                }
+                if changed || frame_changed {
+                    frame_changed = false;
                     if app.hot == 0 && !app.tried {
                         app.tried = true;
                         app.hot = bind(h, 0, app.c.Mods, app.c.Vk).unwrap_or(0);
@@ -732,7 +759,7 @@ pub fn start(auto: bool, hidden: bool) {
                     app.clamp_position();
                     if let Some(name) = selected.take() {
                         label = name;
-                    } else if let Some(old) = last.as_ref() {
+                    } else if changed && let Some(old) = last.as_ref() {
                         let mut prior = old.clone();
                         prior.Visible = app.c.Visible;
                         prior.English = app.c.English;
@@ -740,7 +767,13 @@ pub fn start(auto: bool, hidden: bool) {
                             label.clear();
                         }
                     }
-                    let pix = (app.c.Visible || moving).then(|| app.raster());
+                    let pix = (app.c.Visible || moving).then(|| {
+                        if ticking {
+                            frames.draw(&app.c, 1., &app.phase)
+                        } else {
+                            app.raster()
+                        }
+                    });
                     let available = !moving
                         && m.primary
                         && app.c.X == 0
@@ -770,8 +803,10 @@ pub fn start(auto: bool, hidden: bool) {
                     } else {
                         ShowWindow(ov, SW_HIDE);
                     }
-                    last = Some(app.c.clone());
-                    SetTimer(h, 2, 350, None);
+                    if changed {
+                        last = Some(app.c.clone());
+                        SetTimer(h, 2, 350, None);
+                    }
                 }
             }
             let mut msg: MSG = zeroed();
@@ -817,6 +852,36 @@ pub fn start(auto: bool, hidden: bool) {
                 }
             }
             if id == WM_TIMER {
+                if v == 4 {
+                    if ticking {
+                        let external = GetForegroundWindow() != h;
+                        let test = app.simulate && !external && !in_tray && app.show_motion();
+                        let trigger = if test {
+                            app.c
+                                .Layers
+                                .get(app.c.Active)
+                                .map_or(0, |l| l.motion.trigger)
+                        } else {
+                            0
+                        };
+                        let left =
+                            trigger == 2 || (external && GetAsyncKeyState(VK_LBUTTON as i32) < 0);
+                        let right =
+                            trigger == 3 || (external && GetAsyncKeyState(VK_RBUTTON as i32) < 0);
+                        let phase = player.tick(
+                            &app.c,
+                            animation_clock.elapsed().as_secs_f64() * 1000.,
+                            left,
+                            right,
+                        );
+                        if app.phase != phase {
+                            app.phase = phase;
+                            frame_changed = app.c.Visible;
+                            redraw = app.show_motion();
+                        }
+                    }
+                    continue;
+                }
                 KillTimer(h, v);
                 if v == 3 {
                     if !app.choice && bridge.is_none() {
