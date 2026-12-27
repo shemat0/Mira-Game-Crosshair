@@ -113,7 +113,21 @@ pub struct ShapeInk {
     pub blur: f32,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
-pub struct EllipseAnimation {
+pub enum ShapeKind {
+    Ellipse,
+    Rectangle,
+    Triangle,
+    Diamond,
+}
+impl Default for ShapeKind {
+    fn default() -> Self {
+        Self::Ellipse
+    }
+}
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct ShapeAnimation {
+    #[serde(default)]
+    pub kind: ShapeKind,
     pub width: f32,
     pub height: f32,
     pub stroke: f32,
@@ -138,7 +152,8 @@ pub struct Motion {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub arms: Option<ArmAnimation>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub ellipse: Option<EllipseAnimation>,
+    #[serde(rename = "ellipse")]
+    pub shape_animation: Option<ShapeAnimation>,
     pub reset_on_release: bool,
     pub scale: i32,
     pub turn: i32,
@@ -157,7 +172,7 @@ impl Default for Motion {
             sine: 0,
             forward_loop: false,
             arms: None,
-            ellipse: None,
+            shape_animation: None,
             reset_on_release: false,
             scale: 135,
             turn: 0,
@@ -170,7 +185,7 @@ impl Default for Motion {
 impl Motion {
     fn normalize(&mut self) {
         self.trigger = self.trigger.min(3);
-        if let Some(e) = &mut self.ellipse {
+        if let Some(e) = &mut self.shape_animation {
             e.width = e.width.clamp(0.01, 1024.);
             e.height = e.height.clamp(0.01, 1024.);
             e.stroke = e.stroke.clamp(0., 32.);

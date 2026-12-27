@@ -171,7 +171,7 @@ pub struct App {
     preview: Option<(Config, TextureHandle)>,
     pub gifs: crate::playback::Player,
     pub phase: crate::motion::Frame,
-    pub simulate: bool,
+    pub simulate: u8,
     preview_cache: FrameCache,
     icons: Vec<TextureHandle>,
     thumbs: std::collections::HashMap<usize, TextureHandle>,
@@ -238,7 +238,7 @@ impl App {
             preview: None,
             gifs: Default::default(),
             phase: Default::default(),
-            simulate: false,
+            simulate: 0,
             preview_cache: Default::default(),
             icons: vec![],
             thumbs: Default::default(),
@@ -300,7 +300,7 @@ impl App {
         self.studio = Default::default();
         self.preview = None;
         self.preview_cache = Default::default();
-        self.simulate = false;
+        self.simulate = 0;
         if self.c.Mode == 4 && !self.c.Layers.is_empty() {
             self.edit_pixels(None);
         } else {
@@ -410,7 +410,7 @@ impl App {
     }
     fn go(&mut self, tab: i32) {
         self.remove_layer = None;
-        self.simulate = false;
+        self.simulate = 0;
         if matches!(tab, 2 | 3) {
             self.workshop.refresh = true;
             self.workshop.page = 1;
@@ -1662,6 +1662,21 @@ mod tests {
         click!(936., 235.);
         click!(810., 342.);
         assert_eq!(app.c.Layers[i].motion.trigger, 2);
+        let pos = pos2(300., 276.);
+        frame(&mut app, vec![Event::PointerMoved(pos)], "");
+        for pressed in [true, false] {
+            frame(
+                &mut app,
+                vec![Event::PointerButton {
+                    pos,
+                    pressed,
+                    button: PointerButton::Primary,
+                    modifiers: Default::default(),
+                }],
+                "",
+            );
+            assert_eq!(app.simulate, if pressed { 2 } else { 0 });
+        }
         let plain = app.raster();
         app.phase[i] = 1.;
         let animated = app.preview_cache.draw(&app.c, 1., &app.phase);

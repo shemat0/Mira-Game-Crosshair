@@ -117,6 +117,35 @@ fn color(v: &Value) -> Option<String> {
 fn parse(bytes: &[u8]) -> Option<(String, Config)> {
     parse_with(bytes, &Assets::new(), &mut { PIXELS })
 }
+// Use the same #RRGGBBAA handling for both the idle and firing states.
+fn normalize_colors(model: &mut Value) -> Option<()> {
+    for key in ["line", "dot", "outline"] {
+        if let Some(ink) = model.get_mut(key) {
+            normalize_ink(ink)?;
+        }
+    }
+    normalize_ink(model)
+}
+fn normalize_ink(ink: &mut Value) -> Option<()> {
+    let Some(hex) = ink["color"].as_str() else {
+        return Some(());
+    };
+    if hex.len() != 9 || !hex.starts_with('#') {
+        return Some(());
+    }
+    if !hex[1..].bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let alpha = f64::from(u8::from_str_radix(&hex[7..], 16).ok()?) / 255.;
+    let opacity = if ink["opacity"].is_null() {
+        1.
+    } else {
+        number(&ink["opacity"], 0., 1.)?
+    };
+    ink["color"] = Value::from(&hex[..7]);
+    ink["opacity"] = Value::from(opacity * alpha);
+    Some(())
+}
 fn parse_with(bytes: &[u8], assets: &Assets, budget: &mut u64) -> Option<(String, Config)> {
     let mut obj: Value =
         serde_json::from_slice(bytes.strip_prefix(&[239, 187, 191]).unwrap_or(bytes)).ok()?;
@@ -132,29 +161,10 @@ fn parse_with(bytes: &[u8], assets: &Assets, budget: &mut u64) -> Option<(String
     } else {
         obj.get_mut("model")?.as_array_mut()?
     };
-    // Crosshair X may store #RRGGBBAA in addition to the shape opacity.
     for model in models.iter_mut() {
-        for key in ["line", "dot", "outline"] {
-            let Some(shape) = model.get_mut(key) else {
-                continue;
-            };
-            let Some(hex) = shape["color"].as_str() else {
-                continue;
-            };
-            if hex.len() != 9 || !hex.starts_with('#') {
-                continue;
-            }
-            if !hex[1..].bytes().all(|b| b.is_ascii_hexdigit()) {
-                return None;
-            }
-            let alpha = f64::from(u8::from_str_radix(&hex[7..], 16).ok()?) / 255.;
-            let opacity = if shape["opacity"].is_null() {
-                1.
-            } else {
-                number(&shape["opacity"], 0., 1.)?
-            };
-            shape["color"] = Value::from(&hex[..7]);
-            shape["opacity"] = Value::from(opacity * alpha);
+        normalize_colors(model)?;
+        if let Some(firing) = model.get_mut("firingOptions") {
+            normalize_colors(firing)?;
         }
     }
     let style = if let [m] = models.as_slice() {
@@ -451,4 +461,37 @@ fn ellipse_import() {
     draw(10., true);
     assert_eq!(draw(120., true).pixel(mid, mid).unwrap().red(), 255);
     assert!(draw(140., false).data() == start.data());
+}
+
+#[test]
+fn shape_families_and_rgba() {
+    for name in [
+        "circle",
+        "ellipse",
+        "oval",
+        "rectangle",
+        "rect",
+        "square",
+        "triangle",
+        "diamond",
+    ] {
+        let models = serde_json::json!([{"type":"shape","shape":name,"width":18,"height":14,
+            "color":"#ff000080","opacity":0.5,"outline":{"color":"#ff000080","thickness":1},
+            "firingOptions":{"mouseButton":"right","color":"#00ff00ff","opacity":1,
+            "outline":{"color":"#00000000"}}}]);
+        let (_, c) = parse(models.to_string().as_bytes()).unwrap();
+        let m = &c.Layers[0].motion;
+        assert_eq!(m.trigger, 3);
+        let spec = m.shape_animation.as_ref().unwrap();
+        let base = spec.raster(0.);
+        let mid = base.width() / 2;
+        assert_eq!(base.pixel(mid, mid).unwrap().alpha(), 64);
+        assert_eq!(spec.raster(1.).pixel(mid, mid).unwrap().green(), 255);
+        assert_eq!(spec.end_edge.alpha, 0.);
+        let xml = quick_xml::se::to_string(m).unwrap();
+        assert_eq!(
+            &quick_xml::de::from_str::<crate::model::Motion>(&xml).unwrap(),
+            m
+        );
+    }
 }

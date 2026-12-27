@@ -113,7 +113,7 @@ impl App {
     fn select_layer(&mut self, i: usize) {
         self.c.Active = i;
         self.studio.animation = false;
-        self.simulate = false;
+        self.simulate = 0;
         self.studio.paint = self.c.Layers[i].design.is_none() && self.c.Layers[i].png.is_empty();
         self.studio.scroll = true;
         self.remove_layer = None;
@@ -398,7 +398,7 @@ impl App {
         let param = self.c.Layers[i].design.is_some()
             || self.c.Layers[i].lettering.is_some()
             || self.c.Layers[i].gif.is_some()
-            || self.c.Layers[i].motion.ellipse.is_some()
+            || self.c.Layers[i].motion.shape_animation.is_some()
             || self.c.Layers[i].motion.arms.is_some();
         let current = if self.studio.animation {
             2
@@ -431,10 +431,11 @@ impl App {
                 }
                 self.studio.paint = n == 1;
                 self.studio.animation = n == 2;
-                self.simulate = false;
+                self.simulate = 0;
                 ui.ctx().request_repaint();
             }
         }
+        self.simulate = 0;
         if self.studio.animation {
             animation_panel(ui, dx, en, &mut self.c.Layers[i], &mut self.simulate);
             self.design_view(ui);
@@ -753,7 +754,9 @@ impl App {
         // Keep the preview texture within egui's 2048 px limit at large output sizes.
         let detail = if self.c.Layers.iter().any(|l| {
             l.visible
-                && (l.motion.ellipse.is_some() || l.motion.arms.is_some() || l.motion.turn != 0)
+                && (l.motion.shape_animation.is_some()
+                    || l.motion.arms.is_some()
+                    || l.motion.turn != 0)
         }) {
             4.
         } else if self.c.Layers.iter().any(|l| {
@@ -816,7 +819,42 @@ impl App {
                 rect(0., 0., 1., 1.),
                 Color32::WHITE,
             );
-            self.selection(ui);
+            let mut x = board(ui).left() + 10.;
+            for (trigger, label) in [
+                (2, t("Удерживать ЛКМ", "Hold for LMB")),
+                (3, t("Удерживать ПКМ", "Hold for RMB")),
+            ] {
+                if !self
+                    .c
+                    .Layers
+                    .iter()
+                    .any(|l| l.visible && l.motion.trigger == trigger)
+                {
+                    continue;
+                }
+                let r = rect(x, board(ui).top() + 10., 146., 30.);
+                x += 152.;
+                let held = ui
+                    .interact(
+                        r,
+                        Id::new(("preview-trigger", trigger)),
+                        Sense::click_and_drag(),
+                    )
+                    .on_hover_text(t(
+                        "Удерживайте кнопку для проверки всех слоёв",
+                        "Hold to preview all matching layers",
+                    ))
+                    .is_pointer_button_down_on();
+                if held {
+                    self.simulate = trigger;
+                }
+                ui.painter()
+                    .rect_filled(r, 6., if held { ACTIVE } else { TILE });
+                center(ui, r, label, 14., MINT);
+            }
+            if self.simulate == 0 {
+                self.selection(ui);
+            }
         }
         if self.studio.gallery {
             self.gallery(ui);
@@ -1350,7 +1388,7 @@ fn text_panel(ui: &mut Ui, dx: f32, en: bool, layer: &mut Layer) {
         layer.lettering = Some(old);
     }
 }
-fn animation_panel(ui: &mut Ui, dx: f32, en: bool, layer: &mut Layer, simulate: &mut bool) {
+fn animation_panel(ui: &mut Ui, dx: f32, en: bool, layer: &mut Layer, simulate: &mut u8) {
     let t = |a, b| l(en, a, b);
     let x = 764. + dx;
     let m = &mut layer.motion;
@@ -1375,7 +1413,7 @@ fn animation_panel(ui: &mut Ui, dx: f32, en: bool, layer: &mut Layer, simulate: 
         center(ui, r, label, 13., if selected { MINT } else { WHITE });
         if clicked {
             m.trigger = i as u8;
-            *simulate = false;
+            *simulate = 0;
         }
     }
     let hint = match m.trigger {
@@ -1461,11 +1499,16 @@ fn animation_panel(ui: &mut Ui, dx: f32, en: bool, layer: &mut Layer, simulate: 
     }
     if m.trigger >= 2 {
         let r = rect(x, 678., 206., 29.);
-        *simulate = ui
+        *simulate = if ui
             .interact(r, ui.id().with("test-motion"), Sense::click_and_drag())
-            .is_pointer_button_down_on();
+            .is_pointer_button_down_on()
+        {
+            m.trigger
+        } else {
+            0
+        };
         ui.painter()
-            .rect_filled(r, 6., if *simulate { ACTIVE } else { TILE });
+            .rect_filled(r, 6., if *simulate != 0 { ACTIVE } else { TILE });
         center(
             ui,
             r,
@@ -1474,7 +1517,7 @@ fn animation_panel(ui: &mut Ui, dx: f32, en: bool, layer: &mut Layer, simulate: 
             MINT,
         );
     } else {
-        *simulate = false;
+        *simulate = 0;
     }
     if btn(
         ui,
@@ -1483,6 +1526,6 @@ fn animation_panel(ui: &mut Ui, dx: f32, en: bool, layer: &mut Layer, simulate: 
         false,
     ) {
         *m = Default::default();
-        *simulate = false;
+        *simulate = 0;
     }
 }

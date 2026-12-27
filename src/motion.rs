@@ -26,7 +26,7 @@ impl Track {
         let t = elapsed / m.duration.max(1) as f64;
         let ease = |v: f64| {
             let v = v.clamp(0., 1.) as f32;
-            if m.ellipse.as_ref().is_some_and(|e| e.bounce) {
+            if m.shape_animation.as_ref().is_some_and(|e| e.bounce) {
                 let x = 1. - v;
                 let (offset, base) = if x < 1. / 2.75 {
                     (0., 0.)
@@ -119,5 +119,38 @@ mod tests {
         assert_eq!(&step(600., false, true)[..3], &[0.5, 0.5, 0.]);
         assert_eq!(step(800., false, true)[2], 1.);
         assert_eq!(step(800., false, true)[1], 0.);
+    }
+}
+
+#[test]
+#[ignore = "Set MIRA_TEST_FADE to a saved preset with eight staggered red dots"]
+fn staggered_dots() {
+    let path = std::path::PathBuf::from(std::env::var_os("MIRA_TEST_FADE").unwrap());
+    let (_, c) = crate::presets::import(&path)
+        .unwrap()
+        .pop()
+        .unwrap()
+        .unwrap();
+    let mut player = Player::default();
+    let mut cache = crate::render::FrameCache::default();
+    for (time, held, expected) in [
+        (0., true, 8),
+        (500., true, 4),
+        (950., true, 0),
+        (1000., false, 8),
+    ] {
+        let phase = player.tick(&c, time, held, false);
+        let pix = cache.draw(&c, 2., &phase);
+        let mut rows = 0;
+        let mut last = false;
+        for row in pix.pixels().chunks(pix.width() as usize) {
+            let on = row.iter().any(|p| p.red() > 100 && p.green() < 30);
+            if on && !last {
+                rows += 1;
+            }
+            last = on;
+        }
+        println!("{time} ms: {rows} red dots");
+        assert_eq!(rows, expected);
     }
 }

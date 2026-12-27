@@ -458,7 +458,7 @@ impl FrameCache {
                 src
             };
             let animated;
-            let src = if let Some(e) = &l.motion.ellipse
+            let src = if let Some(e) = &l.motion.shape_animation
                 && l.motion.trigger != 0
                 && frame[slot] > 0.
             {
@@ -769,7 +769,7 @@ fn radial(d: &Design) -> image::RgbaImage {
     image::imageops::crop_imm(&img, offset, offset, 2 * radius, 2 * radius).to_image()
 }
 
-impl EllipseAnimation {
+impl ShapeAnimation {
     pub fn raster(&self, t: f32) -> Pixmap {
         let scale = (256 / self.side).clamp(1, 8);
         let side = self.side * scale;
@@ -784,7 +784,25 @@ impl EllipseAnimation {
         ) else {
             return out;
         };
-        let Some(path) = PathBuilder::from_oval(rect) else {
+        let path = match self.kind {
+            ShapeKind::Ellipse => PathBuilder::from_oval(rect),
+            ShapeKind::Rectangle => Some(PathBuilder::from_rect(rect)),
+            ShapeKind::Diamond | ShapeKind::Triangle => {
+                let mut builder = PathBuilder::new();
+                builder.move_to(center, rect.top());
+                if self.kind == ShapeKind::Diamond {
+                    builder.line_to(rect.right(), center);
+                    builder.line_to(center, rect.bottom());
+                    builder.line_to(rect.left(), center);
+                } else {
+                    builder.line_to(rect.right(), rect.bottom());
+                    builder.line_to(rect.left(), rect.bottom());
+                }
+                builder.close();
+                builder.finish()
+            }
+        };
+        let Some(path) = path else {
             return out;
         };
         let mix = |a: f32, b: f32| a + (b - a) * t;
@@ -804,6 +822,7 @@ impl EllipseAnimation {
                     &ink,
                     &Stroke {
                         width: self.stroke * k,
+                        line_join: LineJoin::Round,
                         ..Default::default()
                     },
                     Transform::identity(),

@@ -1,4 +1,4 @@
-# Crosshair Mira 0.3.0-beta.31
+# Crosshair Mira 0.3.0-beta.32
 
 **English** · [Русский](README.ru.md)
 
@@ -94,7 +94,7 @@ The beta stores settings and presets in `%LOCALAPPDATA%\CrosshairMira`. On first
 
 **Available crosshairs** opens the mod.io catalog. Search by name, combine one style and one game, and sort by trend, date or subscriptions. Click **Download** to save and apply the preset. Mira reads public cards and download links via Microsoft Edge WebView2 and checks the ZIP in memory. Enter a page number and press Enter or use the arrows. Mira requests only the selected page (up to 30 items). Click a preview for the original page or import a local ZIP directly.
 
-**On this PC** lists local Crosshair X presets from `%APPDATA%/CrosshairX/crosshair-store` alongside installed Steam items. Click **Add** to copy a preset into Mira. Imported circle layers support elliptical outlines, blur and firing colors. Mira does not initiate Steam downloads or modify the clipboard.
+**On this PC** lists local Crosshair X presets from `%APPDATA%/CrosshairX/crosshair-store` alongside installed Steam items. Click **Add** to copy a preset into Mira. Circle, ellipse, rectangle, triangle and diamond layers share fill, outline, blur and firing color support. Hold the LMB or RMB preview button on the editor canvas to test all visible layers assigned to that trigger. Outside Mira, hold the corresponding mouse button. Mira does not initiate Steam downloads or modify the clipboard.
 
 The importer supports #RRGGBB and #RRGGBBAA colors on lines, dots and outlines. Color alpha combines with opacity.
 
@@ -130,5 +130,5 @@ To regenerate the bundled widget, run `.\gamebar\build.ps1` with MSVC x64 and Wi
 
 ### SHA-256
 
-- Crosshair Mira.exe  `ac2007eb0d9bdab636334fd00c4f546841f960d93e40987b27ed9c32b09e66e0`
-- CrosshairMira-Setup.msi  `9442f178bd14a5acda878ebfcc5eaf3e72ad69d604af235dd77936c6e5f67c06`
+- Crosshair Mira.exe  `21696489425e8d7af60e21051f32808f49a332f28f0eb2738168e61e1832a213`
+- CrosshairMira-Setup.msi  `3735f0877a198b7a2902d94281f5df3109723e45e914296ce7e649a7d58787e9`

@@ -867,12 +867,8 @@ pub fn start(auto: bool, hidden: bool) {
                 if v == 4 {
                     if ticking {
                         let external = GetForegroundWindow() != h;
-                        let test = app.simulate && !external && !in_tray && app.show_motion();
-                        let trigger = if test {
-                            app.c
-                                .Layers
-                                .get(app.c.Active)
-                                .map_or(0, |l| l.motion.trigger)
+                        let trigger = if !external && !in_tray && app.show_motion() {
+                            app.simulate
                         } else {
                             0
                         };

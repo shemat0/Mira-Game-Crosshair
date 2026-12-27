@@ -483,9 +483,9 @@ pub(super) fn convert(
         ..Default::default()
     };
     for (i, m) in models.iter().enumerate() {
-        let shape = m["type"] == "shape" && m["shape"] == "circle";
+        let shape = m["type"] == "shape";
         let mut layer = if shape {
-            ellipse(m, i, budget)?
+            shape_layer(m, i, budget)?
         } else if geometry(m) {
             models_layer(m, i, assets, budget)?
         } else {
@@ -589,8 +589,15 @@ pub(super) fn convert(
     Some(c)
 }
 
-fn ellipse(m: &Value, index: usize, budget: &mut u64) -> Option<Layer> {
-    use crate::model::{EllipseAnimation, ShapeInk};
+fn shape_layer(m: &Value, index: usize, budget: &mut u64) -> Option<Layer> {
+    use crate::model::{ShapeAnimation, ShapeInk, ShapeKind};
+    let kind = match m["shape"].as_str()? {
+        "circle" | "ellipse" | "oval" => ShapeKind::Ellipse,
+        "rectangle" | "square" | "rect" => ShapeKind::Rectangle,
+        "triangle" => ShapeKind::Triangle,
+        "diamond" => ShapeKind::Diamond,
+        _ => return None,
+    };
     let width = bounded(&m["width"], 0.01, 1024., 0.)?;
     let height = bounded(&m["height"], 0.01, 1024., 0.)?;
     if width == 0. || height == 0. {
@@ -623,7 +630,8 @@ fn ellipse(m: &Value, index: usize, budget: &mut u64) -> Option<Layer> {
         return None;
     }
     *budget = budget.checked_sub(u64::from(side * (256 / side).clamp(1, 8)).pow(2) * 4)?;
-    let e = EllipseAnimation {
+    let e = ShapeAnimation {
+        kind,
         width,
         height,
         stroke,
@@ -635,7 +643,7 @@ fn ellipse(m: &Value, index: usize, budget: &mut u64) -> Option<Layer> {
         bounce: f["easing"] == "easeInBounce",
     };
     let mut layer = Layer::image(
-        format!("Ellipse {}", index + 1),
+        format!("{:?} {}", e.kind, index + 1),
         &crate::render::rgba(&e.raster(0.)),
     );
     layer.smooth = true;
@@ -663,7 +671,7 @@ fn ellipse(m: &Value, index: usize, budget: &mut u64) -> Option<Layer> {
                 _ => 2,
             },
             scale: 100,
-            ellipse: Some(e),
+            shape_animation: Some(e),
             duration: (bounded(&f["duration"], 0., 10., 0.3)? * 1000.)
                 .round()
                 .max(40.) as i32,
