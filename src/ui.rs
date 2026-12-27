@@ -1236,7 +1236,7 @@ mod tests {
                         app.gifs.tick(&saved.Style, n as f64 * 10.);
                         app.gifs.frame(i).unwrap().data() != first.data()
                     });
-                    println!("GIF layer {i}, different frames: {changed}");
+                    println!("Animated layer {i}, different frames: {changed}");
                 }
             }
             let pix = crate::render::render(&app.c, None, 1.);

@@ -70,13 +70,13 @@ pub fn set_startup(n: i32) -> std::io::Result<()> {
 pub fn pick(hwnd: HWND) -> Option<std::path::PathBuf> {
     choose_file(
         hwnd,
-        "PNG, JPG, GIF, BMP, WebP\0*.png;*.jpg;*.jpeg;*.gif;*.bmp;*.webp\0",
+        "PNG, APNG, JPG, GIF, BMP, WebP\0*.png;*.apng;*.jpg;*.jpeg;*.gif;*.bmp;*.webp\0",
     )
 }
 pub fn pick_preset(hwnd: HWND) -> Option<std::path::PathBuf> {
     choose_file(
         hwnd,
-        "Mira / Crosshair X\0*.mira;*.zip;*.json;*.png;*.gif;*.jpg;*.jpeg;*.bmp;*.webp\0",
+        "Mira / Crosshair X\0*.mira;*.zip;*.json;*.png;*.apng;*.gif;*.jpg;*.jpeg;*.bmp;*.webp\0",
     )
 }
 pub fn export_path(hwnd: HWND, name: &str) -> Option<std::path::PathBuf> {

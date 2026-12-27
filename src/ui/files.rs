@@ -86,7 +86,7 @@ impl App {
             if self.c.Mode == 4 && self.c.Layers.iter().any(|l| l.motion.trigger != 0) {
                 self.notice.push_str(t(" · Анимация", " · Animation"));
             } else if self.c.Mode == 4 && self.c.Layers.iter().any(|l| l.gif.is_some()) {
-                self.notice.push_str(" · GIF");
+                self.notice.push_str(t(" · Анимация", " · Animation"));
             } else if path
                 .extension()
                 .is_some_and(|ext| !ext.eq_ignore_ascii_case("mira"))

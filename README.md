@@ -1,4 +1,4 @@
-# Crosshair Mira 0.3.0-beta.32
+# Crosshair Mira 0.3.0-beta.33
 
 **English** · [Русский](README.ru.md)
 
@@ -74,9 +74,9 @@ In **Editor → Design**, click **Sight** below the canvas. Scroll through 36 te
 The toolbar adds editable crosshairs, rectangles, ellipses and triangles. Their properties remain editable after saving. **Snapshot** adds a raster copy of the last Simple or Advanced crosshair. **Paint** opens the selected drawing or image, or adds a new layer above the stack when a geometric layer is selected. **Other layers** shows transparent guides.
 
 **Draw** opens a transparent 65 × 65 canvas. Click **Canvas** to change its dimensions, background, grid or center guides. Each side can be 8–256 pixels, or up to 1024 with **Large canvas** enabled. Keep the drawing centered or scale it to fit. **Undo** also reverses a resize. Zoom up to 8× or 32× on a large canvas. Hold the right mouse button to pan.
-**Image** supports PNG, JPEG, BMP and GIF. Use **+ Image** in Editor or import a GIF in Presets. Design offers pause, loop and playback speed from 10 to 400%. By default GIFs loop with original frame delays. Zero delays use 10 ms. Presets embed the source GIF including transparency. Reimport older single-frame copies. Thumbnails are static.
+**Image** supports PNG, APNG, WebP, JPEG, BMP and GIF. Use **+ Image** in Editor or import an animation in Presets. Design offers pause, loop and playback speed from 10 to 400%. By default animations loop with original frame delays. Zero delays use 10 ms. Presets embed the original animation including transparency. Reimport older single-frame copies. Thumbnails are static.
 
-GIF limits are 5 MiB and 600 frames per file, with 24 × 1024² total frame pixels per preset counting the larger of source and output dimensions. Layers are limited to 1024 pixels per side. Playback may skip frames at high speeds or under load to maintain timing.
+Animated image limits are 6 MiB and 600 frames per file, with 24 × 1024² total frame pixels per preset counting the larger of source and output dimensions. Layers are limited to 1024 pixels per side. Playback may skip frames at high speeds or under load to maintain timing.
 
 Preview zoom affects only the editor. **Size** controls the overlay in pixels. Drawings and images can reach 1024 px. For geometric shapes the size follows the longest side, including rotation and outline. The maximum is 10.24 times the original size, rounded to the nearest pixel.
 
@@ -103,13 +103,13 @@ Catalog availability depends on the services and the public page formats. Some i
 
 ### Import from Crosshair X
 
-Open **Presets** → **Import MIRA / ZIP / JSON** and select a mod.io ZIP, JSON or image (PNG, JPEG, BMP, GIF). Mira saves each supported preset under a unique name and applies the first. Save your current work before importing.
+Open **Presets** → **Import MIRA / ZIP / JSON** and select a mod.io ZIP, JSON or image (PNG, APNG, WebP, JPEG, BMP, GIF). Mira saves each supported preset under a unique name and applies the first. Save your current work before importing.
 
 For a single model with repeated image arms, Mira shows Base and adds Source plus a static Firing pose when supported geometry changes. Extra layers start hidden. Use the eye icons to switch views.
 
 For round glowing dots in Editor, use **Design → Dot diameter** to set the on-screen diameter including crosshair scaling. The layer bounds include glow and padding. Reimport the source ZIP to replace older low-resolution copies.
 
-Simple models open in Advanced mode. Complex geometry, images, drawings and text become separate raster layers in Editor. Embedded GIF image layers play. Single-stage opacity fades on left or right mouse hold can be imported with per-layer delays, duration, linear timing and release reset. Mira also supports continuous rotation and selected single-stage line, dot and ring changes, including sine easing. A visible ring with zero thickness uses a 1 px stroke. Multi-stage effects are not converted. Fonts, outlines, blur and shapes may differ. ZIPs are read in memory without fetching external files. Limits include 16 MiB for input and total decompressed data, 64 JSON files, 16 layers per crosshair, 4096 × 4096 source images, 1024 px per layer and 8 MiB per saved preset. Excessively complex packages may be rejected.
+Simple models open in Advanced mode. Complex geometry, images, drawings and text become separate raster layers in Editor. Embedded GIF, APNG and animated WebP layers play. Single-stage opacity fades on left or right mouse hold can be imported with per-layer delays, duration, linear timing and release reset. Mira also supports continuous rotation and selected single-stage line, dot and ring changes, including sine easing. A visible ring with zero thickness uses a 1 px stroke. Multi-stage effects are not converted. Fonts, outlines, blur and shapes may differ. ZIPs are read in memory without fetching external files. Limits include 16 MiB for input and total decompressed data, 64 JSON files, 16 layers per crosshair, 4096 × 4096 source images, 1024 px per layer and 8 MiB per saved preset. Excessively complex packages may be rejected.
 
 ### Preset files
 
@@ -130,5 +130,5 @@ To regenerate the bundled widget, run `.\gamebar\build.ps1` with MSVC x64 and Wi
 
 ### SHA-256
 
-- Crosshair Mira.exe  `21696489425e8d7af60e21051f32808f49a332f28f0eb2738168e61e1832a213`
-- CrosshairMira-Setup.msi  `3735f0877a198b7a2902d94281f5df3109723e45e914296ce7e649a7d58787e9`
+- Crosshair Mira.exe  `d3224b2bc8edcdf7aa91f211489987db5f1cc1dbd553ef06b8af9f4b28408a8c`
+- CrosshairMira-Setup.msi  `615be6344fae953cd6f391dbd36eedd7c2da52e8dae2ee9fe66c7be7809f294c`

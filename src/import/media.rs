@@ -8,7 +8,7 @@ use windows_sys::Win32::{Foundation::SIZE, Graphics::Gdi::*};
 pub(super) fn image_name(name: &str) -> bool {
     matches!(
         name.rsplit_once('.').map(|x| x.1),
-        Some("png" | "gif" | "jpeg" | "jpg" | "bmp" | "webp")
+        Some("png" | "apng" | "gif" | "jpeg" | "jpg" | "bmp" | "webp")
     )
 }
 pub(super) fn decode(bytes: &[u8], budget: &mut u64) -> Option<RgbaImage> {
@@ -70,6 +70,7 @@ fn payload<'a>(m: &Value, assets: &'a Assets) -> Option<std::borrow::Cow<'a, [u8
         if !matches!(
             header,
             "data:image/png;base64"
+                | "data:image/apng;base64"
                 | "data:image/webp;base64"
                 | "data:image/gif;base64"
                 | "data:image/jpeg;base64"

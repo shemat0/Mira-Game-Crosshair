@@ -708,9 +708,14 @@ pub(super) fn import(p: &std::path::Path) -> Option<Layer> {
     let mut lim = image::Limits::default();
     lim.max_alloc = Some(256_000_000);
     reader.limits(lim);
-    if reader.format() == Some(image::ImageFormat::Gif) {
-        let mut batch = crate::import::load(p)?;
-        return batch.pop()??.1.Layers.pop();
+    if matches!(
+        reader.format(),
+        Some(image::ImageFormat::Gif | image::ImageFormat::Png | image::ImageFormat::WebP)
+    ) {
+        let bytes = std::fs::read(p).ok()?;
+        if crate::playback::is_animated(&bytes).unwrap_or(false) {
+            return crate::import::media::standalone(&bytes)?.Layers.pop();
+        }
     }
     let img = reader.decode().ok()?;
     let img = if w.max(h) > 1024 {

@@ -18,24 +18,66 @@ struct Clip {
     frames: Vec<(u64, Pixmap)>,
     duration: u64,
 }
+// Detect animation from the container, including PNG files with an acTL chunk.
+// The optional cover image of an APNG is not part of its animation timeline.
+enum Source<'a> {
+    Still,
+    Animated((u32, u32), image::Frames<'a>),
+}
+fn animation(bytes: &[u8]) -> Option<Source<'_>> {
+    use image::{
+        ImageFormat,
+        codecs::{png::PngDecoder, webp::WebPDecoder},
+    };
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(4096);
+    limits.max_image_height = Some(4096);
+    limits.max_alloc = Some(96 * 1024 * 1024);
+    let cursor = Cursor::new(bytes);
+    let result = match image::guess_format(bytes).ok()? {
+        ImageFormat::Gif => {
+            let mut d = GifDecoder::new(cursor).ok()?;
+            d.set_limits(limits).ok()?;
+            (d.dimensions(), d.into_frames())
+        }
+        ImageFormat::Png => {
+            let d = PngDecoder::with_limits(cursor, limits).ok()?;
+            if !d.is_apng().ok()? {
+                return Some(Source::Still);
+            }
+            (d.dimensions(), d.apng().ok()?.into_frames())
+        }
+        ImageFormat::WebP => {
+            let mut d = WebPDecoder::new(cursor).ok()?;
+            if !d.has_animation() {
+                return Some(Source::Still);
+            }
+            d.set_limits(limits).ok()?;
+            (d.dimensions(), d.into_frames())
+        }
+        _ => return Some(Source::Still),
+    };
+    Some(Source::Animated(result.0, result.1))
+}
+pub fn is_animated(bytes: &[u8]) -> Option<bool> {
+    Some(matches!(animation(bytes)?, Source::Animated(..)))
+}
 impl Clip {
     fn decode(bytes: &[u8], dims: (u32, u32), budget: &mut u64, keep: bool) -> Option<Self> {
-        if bytes.len() > 5 * 1024 * 1024 {
+        if bytes.len() > 6 * 1024 * 1024 {
             return None;
         }
-        let mut decoder = GifDecoder::new(Cursor::new(bytes)).ok()?;
-        let (w, h) = decoder.dimensions();
+        let Source::Animated((w, h), input) = animation(bytes)? else {
+            return None;
+        };
         if w == 0 || h == 0 || w > 4096 || h > 4096 {
             return None;
         }
-        let mut limits = image::Limits::default();
-        limits.max_alloc = Some(96 * 1024 * 1024);
-        decoder.set_limits(limits).ok()?;
         let cost = (u64::from(w) * u64::from(h)).max(u64::from(dims.0) * u64::from(dims.1));
         let mut duration = 0;
         let mut frames = Vec::new();
-        // image composes the changed rectangles and honours GIF disposal before yielding.
-        for (i, frame) in decoder.into_frames().enumerate() {
+        // image composes the changed rectangles and honours frame disposal before yielding.
+        for (i, frame) in input.enumerate() {
             if i >= 600 {
                 return None;
             }
@@ -77,7 +119,7 @@ fn dimensions(l: &Layer) -> (u32, u32) {
     (l.canvas.Width as u32, l.canvas.Height as u32)
 }
 pub fn attach(layer: &mut Layer, bytes: &[u8], budget: &mut u64) -> Option<()> {
-    if !bytes.starts_with(b"GIF89a") && !bytes.starts_with(b"GIF87a") {
+    if !is_animated(bytes)? {
         return Some(());
     }
     let mut available = (*budget).min(BUDGET);
@@ -248,6 +290,37 @@ pub(crate) mod tests {
             }
         }
         bytes
+    }
+    #[test]
+    fn png_and_webp_animation() {
+        // Two 2x2 frames, solid red for 50 ms then translucent blue for 150 ms.
+        for fixture in [
+            "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAACGFjVEwAAAACAAAAAPONk3AAAAAaZmNUTAAAAAAAAAACAAAAAgAAAAAAAAAAAAEAFAAA/uxSegAAABVJREFUeJxj/M/A8J+BgYGBCUSAMAAfFwICAkezFAAAABpmY1RMAAAAAQAAAAIAAAACAAAAAAAAAAAAAwAUAAAfX+vOAAAAGWZkQVQAAAACeJxjZGD438DAwMDABCJAGAAWJwGDmRg/9wAAAABJRU5ErkJggg==",
+            "UklGRoQAAABXRUJQVlA4WAoAAAASAAAAAQAAAQAAQU5JTQYAAAAAAAAAAABBTk1GKAAAAAAAAAAAAAEAAAEAADIAAAJWUDhMDwAAAC8BQAAABxD9j/4HIqL/AQBBTk1GKAAAAAAAAAAAAAEAAAEAAJYAAAJWUDhMDwAAAC8BQAAQBxDR/wIGIqL/AQA=",
+        ] {
+            let bytes = STANDARD.decode(fixture).unwrap();
+            let c = crate::import::media::standalone(&bytes).unwrap();
+            let mut player = Player::default();
+            player.sync(&c, 0.);
+            assert!(player.running());
+            for (time, red, alpha) in [
+                (0., 255, 255),
+                (49., 255, 255),
+                (50., 0, 128),
+                (199., 0, 128),
+                (200., 255, 255),
+            ] {
+                player.tick(&c, time);
+                let px = player.frame(0).unwrap().pixel(0, 0).unwrap();
+                assert_eq!((px.red(), px.alpha()), (red, alpha));
+            }
+            assert!(Clip::decode(&bytes, (2, 2), &mut 7, true).is_none());
+        }
+        let mut png = Cursor::new(Vec::new());
+        RgbaImage::new(4, 4)
+            .write_to(&mut png, image::ImageFormat::Png)
+            .unwrap();
+        assert!(!is_animated(png.get_ref()).unwrap());
     }
     #[test]
     fn timing_transparency_and_save() {

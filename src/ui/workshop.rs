@@ -141,7 +141,8 @@ fn source_file(dir: &std::path::Path) -> Option<PathBuf> {
             return Some(path);
         }
         if name.ends_with(".zip")
-            || ["png", "jpg", "jpeg", "bmp", "webp", "gif"].contains(&name.rsplit('.').next()?)
+            || ["png", "apng", "jpg", "jpeg", "bmp", "webp", "gif"]
+                .contains(&name.rsplit('.').next()?)
         {
             images.push(path)
         }

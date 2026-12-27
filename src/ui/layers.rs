@@ -134,8 +134,8 @@ impl App {
                 {
                     self.notice = super::l(
                         self.c.English,
-                        "Превышен лимит GIF или размер пресета",
-                        "GIF or preset size limit exceeded",
+                        "Превышен лимит анимации или размер пресета",
+                        "Animation or preset size limit exceeded",
                     )
                     .into();
                     return;
@@ -365,7 +365,7 @@ impl App {
         {
             if let Some(mut layer) = super::editor::import(&path) {
                 layer.name = if layer.gif.is_some() {
-                    "GIF"
+                    t("Анимация", "Animation")
                 } else {
                     t("Картинка", "Image")
                 }
@@ -374,8 +374,8 @@ impl App {
                 self.add_layer(layer);
             } else {
                 self.notice = t(
-                    "Ошибка изображения или превышен лимит GIF",
-                    "Invalid image or GIF limit exceeded",
+                    "Ошибка изображения или превышен лимит анимации",
+                    "Invalid image or animation limit exceeded",
                 )
                 .into();
             }
@@ -600,14 +600,7 @@ impl App {
                         let ended = self.gifs.ended(i);
                         let x = 764. + dx;
                         line(ui, x, 516., 206.);
-                        text(
-                            ui,
-                            x,
-                            540.,
-                            t("Воспроизведение GIF", "GIF playback"),
-                            16.,
-                            WHITE,
-                        );
+                        text(ui, x, 540., t("Воспроизведение", "Playback"), 16., WHITE);
                         if btn(
                             ui,
                             rect(x, 563., 100., 32.),
