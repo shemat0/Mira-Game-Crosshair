@@ -457,6 +457,16 @@ impl FrameCache {
             } else {
                 src
             };
+            let animated;
+            let src = if let Some(e) = &l.motion.ellipse
+                && l.motion.trigger != 0
+                && frame[slot] > 0.
+            {
+                animated = e.raster(frame[slot]);
+                &animated
+            } else {
+                src
+            };
             let (w, h) = (src.width(), src.height());
             let resized;
             let target = size * zoom;
@@ -757,4 +767,73 @@ fn radial(d: &Design) -> image::RgbaImage {
         .unwrap_or(1);
     let offset = side / 2 - radius;
     image::imageops::crop_imm(&img, offset, offset, 2 * radius, 2 * radius).to_image()
+}
+
+impl EllipseAnimation {
+    pub fn raster(&self, t: f32) -> Pixmap {
+        let scale = (256 / self.side).clamp(1, 8);
+        let side = self.side * scale;
+        let mut out = Pixmap::new(side, side).unwrap();
+        let k = scale as f32;
+        let center = side as f32 / 2.;
+        let Some(rect) = Rect::from_xywh(
+            center - self.width * k / 2.,
+            center - self.height * k / 2.,
+            self.width * k,
+            self.height * k,
+        ) else {
+            return out;
+        };
+        let Some(path) = PathBuilder::from_oval(rect) else {
+            return out;
+        };
+        let mix = |a: f32, b: f32| a + (b - a) * t;
+        for (start, end, edge) in [
+            (&self.fill, &self.end_fill, false),
+            (&self.edge, &self.end_edge, true),
+        ] {
+            let alpha = mix(start.alpha, end.alpha);
+            if alpha <= 0. || (edge && self.stroke <= 0.) {
+                continue;
+            }
+            let mut mask = Pixmap::new(side, side).unwrap();
+            let ink = Paint::default();
+            if edge {
+                mask.stroke_path(
+                    &path,
+                    &ink,
+                    &Stroke {
+                        width: self.stroke * k,
+                        ..Default::default()
+                    },
+                    Transform::identity(),
+                    None,
+                );
+            } else {
+                mask.fill_path(&path, &ink, FillRule::Winding, Transform::identity(), None);
+            }
+            let mut a = image::GrayImage::from_fn(side, side, |x, y| {
+                image::Luma([mask.pixel(x, y).unwrap().alpha()])
+            });
+            let sigma = mix(start.blur, end.blur) * k;
+            if sigma > 0. {
+                a = image::imageops::fast_blur(&a, sigma.min(side as f32 / 3.));
+            }
+            let (x, y) = (rgb(&start.color), rgb(&end.color));
+            let ch = |i: usize| mix(x[i] as f32, y[i] as f32).round() as u8;
+            for (dst, &v) in mask.pixels_mut().iter_mut().zip(a.as_raw()) {
+                *dst = ColorU8::from_rgba(ch(0), ch(1), ch(2), (v as f32 * alpha).round() as u8)
+                    .premultiply();
+            }
+            out.draw_pixmap(
+                0,
+                0,
+                mask.as_ref(),
+                &PixmapPaint::default(),
+                Transform::identity(),
+                None,
+            );
+        }
+        out
+    }
 }

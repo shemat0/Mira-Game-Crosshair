@@ -428,3 +428,27 @@ mod tests {
         assert_eq!(player.tick(&c, 1000., false, true)[0], 1.);
     }
 }
+
+#[test]
+fn ellipse_import() {
+    let (_,c)=parse(br##"{"model":[
+      {"type":"shape","shape":"circle","width":34,"height":25,"opacity":0,
+       "anchor":{"x":"left","y":"top"},"position":{"x":-17,"y":-12},
+       "outline":{"color":"#00ff00","opacity":0.8,"thickness":1}},
+      {"type":"shape","shape":"circle","width":4,"height":4,"color":"#0000ff",
+       "firingOptions":{"duration":0.1,"color":"#ff0000","easing":"easeInBounce","releaseBehavior":"reset"}}
+    ]}"##).unwrap();
+    assert_eq!(c.Layers.len(), 2);
+    assert_eq!((c.Layers[0].x, c.Layers[0].y), (0, 0));
+    let mut player = crate::motion::Player::default();
+    let mut cache = crate::render::FrameCache::default();
+    let mut draw = |t, down| cache.draw(&c, 4., &player.tick(&c, t, down, false));
+    let start = draw(0., false);
+    let mid = start.width() / 2;
+    assert_eq!(start.pixel(mid, mid).unwrap().blue(), 255);
+    assert!(start.pixel(mid + 68, mid).unwrap().green() > 0);
+    assert!(start.pixel(mid, mid + 50).unwrap().green() > 0);
+    draw(10., true);
+    assert_eq!(draw(120., true).pixel(mid, mid).unwrap().red(), 255);
+    assert!(draw(140., false).data() == start.data());
+}

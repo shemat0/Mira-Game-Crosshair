@@ -398,6 +398,7 @@ impl App {
         let param = self.c.Layers[i].design.is_some()
             || self.c.Layers[i].lettering.is_some()
             || self.c.Layers[i].gif.is_some()
+            || self.c.Layers[i].motion.ellipse.is_some()
             || self.c.Layers[i].motion.arms.is_some();
         let current = if self.studio.animation {
             2
@@ -750,12 +751,10 @@ impl App {
             }
         }
         // Keep the preview texture within egui's 2048 px limit at large output sizes.
-        let detail = if self
-            .c
-            .Layers
-            .iter()
-            .any(|l| l.visible && (l.motion.arms.is_some() || l.motion.turn != 0))
-        {
+        let detail = if self.c.Layers.iter().any(|l| {
+            l.visible
+                && (l.motion.ellipse.is_some() || l.motion.arms.is_some() || l.motion.turn != 0)
+        }) {
             4.
         } else if self.c.Layers.iter().any(|l| {
             l.visible

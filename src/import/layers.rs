@@ -483,20 +483,26 @@ pub(super) fn convert(
         ..Default::default()
     };
     for (i, m) in models.iter().enumerate() {
-        let mut layer = if geometry(m) {
+        let shape = m["type"] == "shape" && m["shape"] == "circle";
+        let mut layer = if shape {
+            ellipse(m, i, budget)?
+        } else if geometry(m) {
             models_layer(m, i, assets, budget)?
         } else {
             super::media::layer(m, i, assets, budget)?
         };
-        layer.x = bounded(&m["position"]["x"], -512., 512., 0.)?.round() as i32;
-        layer.y = bounded(&m["position"]["y"], -512., 512., 0.)?.round() as i32;
+        if !shape {
+            layer.x = bounded(&m["position"]["x"], -512., 512., 0.)?.round() as i32;
+            layer.y = bounded(&m["position"]["y"], -512., 512., 0.)?.round() as i32;
+        }
         layer.angle = ((bounded(&m["rotation"], -360., 360., 0.)?
             + bounded(&m["layer"]["rotation"], -360., 360., 0.)?)
         .round() as i32)
             .rem_euclid(360);
         layer.opacity = (100.
-            * if m["line"]["shape"] == "image"
-                && !m["line"]["image"].as_str().unwrap_or("").is_empty()
+            * if shape
+                || m["line"]["shape"] == "image"
+                    && !m["line"]["image"].as_str().unwrap_or("").is_empty()
             {
                 1.
             } else {
@@ -504,7 +510,8 @@ pub(super) fn convert(
             }
             * bounded(&m["layer"]["opacity"], 0., 1., 1.)?)
         .round() as i32;
-        if !geometry(m)
+        if !shape
+            && !geometry(m)
             && let Some(motion) = firing_fade(m)
         {
             layer.motion = motion;
@@ -580,4 +587,92 @@ pub(super) fn convert(
         }
     }
     Some(c)
+}
+
+fn ellipse(m: &Value, index: usize, budget: &mut u64) -> Option<Layer> {
+    use crate::model::{EllipseAnimation, ShapeInk};
+    let width = bounded(&m["width"], 0.01, 1024., 0.)?;
+    let height = bounded(&m["height"], 0.01, 1024., 0.)?;
+    if width == 0. || height == 0. {
+        return None;
+    }
+    let stroke = bounded(&m["outline"]["thickness"], 0., 32., 0.)?;
+    let f = &m["firingOptions"];
+    let ink = |src: &Value, base: Option<&ShapeInk>| -> Option<ShapeInk> {
+        Some(ShapeInk {
+            color: if src["color"].is_null() {
+                base.map_or_else(|| "#FFFFFF".into(), |b| b.color.clone())
+            } else {
+                color(&src["color"])?
+            },
+            alpha: bounded(&src["opacity"], 0., 1., base.map_or(1., |b| b.alpha))?,
+            blur: bounded(&src["blur"], 0., 32., base.map_or(0., |b| b.blur))?,
+        })
+    };
+    let fill = ink(m, None)?;
+    let edge = ink(&m["outline"], None)?;
+    let end_fill = ink(f, Some(&fill))?;
+    let end_edge = ink(&f["outline"], Some(&edge))?;
+    let blur = fill
+        .blur
+        .max(edge.blur)
+        .max(end_fill.blur)
+        .max(end_edge.blur);
+    let side = ((width.max(height) + stroke + 6. * blur) / 2.).ceil() as u32 * 2;
+    if side > 1024 {
+        return None;
+    }
+    *budget = budget.checked_sub(u64::from(side * (256 / side).clamp(1, 8)).pow(2) * 4)?;
+    let e = EllipseAnimation {
+        width,
+        height,
+        stroke,
+        side,
+        fill,
+        edge,
+        end_fill,
+        end_edge,
+        bounce: f["easing"] == "easeInBounce",
+    };
+    let mut layer = Layer::image(
+        format!("Ellipse {}", index + 1),
+        &crate::render::rgba(&e.raster(0.)),
+    );
+    layer.smooth = true;
+    let scale = bounded(&m["layer"]["size"], 0.001, 32., 1.)?;
+    layer.size = (side as f32 * scale).round().clamp(1., 1024.) as i32;
+    let center = |key: &str, extent: f32, start: &str, end: &str| -> Option<i32> {
+        let pos = bounded(&m["position"][key], -1024., 1024., 0.)?;
+        let anchor = &m["anchor"][key];
+        let offset = if anchor == start {
+            0.5
+        } else if anchor == end {
+            -0.5
+        } else {
+            0.
+        };
+        Some((pos + offset * extent * scale).trunc().clamp(-512., 512.) as i32)
+    };
+    layer.x = center("x", width, "left", "right")?;
+    layer.y = center("y", height, "top", "bottom")?;
+    if e.fill != e.end_fill || e.edge != e.end_edge {
+        layer.motion = Motion {
+            trigger: match f["mouseButton"].as_str() {
+                Some("right") => 3,
+                Some("autoplay") => 1,
+                _ => 2,
+            },
+            scale: 100,
+            ellipse: Some(e),
+            duration: (bounded(&f["duration"], 0., 10., 0.3)? * 1000.)
+                .round()
+                .max(40.) as i32,
+            delay: (bounded(&f["startDelay"], 0., 5., 0.)? * 1000.).round() as i32,
+            reset_on_release: f["releaseBehavior"] == "reset",
+            repeat: f["loop"] == true,
+            linear: f["easing"] == "linear",
+            ..Default::default()
+        };
+    }
+    Some(layer)
 }

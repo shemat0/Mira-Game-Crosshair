@@ -26,7 +26,19 @@ impl Track {
         let t = elapsed / m.duration.max(1) as f64;
         let ease = |v: f64| {
             let v = v.clamp(0., 1.) as f32;
-            if m.sine == 1 {
+            if m.ellipse.as_ref().is_some_and(|e| e.bounce) {
+                let x = 1. - v;
+                let (offset, base) = if x < 1. / 2.75 {
+                    (0., 0.)
+                } else if x < 2. / 2.75 {
+                    (1.5 / 2.75, 0.75)
+                } else if x < 2.5 / 2.75 {
+                    (2.25 / 2.75, 0.9375)
+                } else {
+                    (2.625 / 2.75, 0.984375)
+                };
+                (1. - base - 7.5625 * (x - offset).powi(2)).clamp(0., 1.)
+            } else if m.sine == 1 {
                 1. - (v * std::f32::consts::FRAC_PI_2).cos()
             } else if m.sine == -1 {
                 (v * std::f32::consts::FRAC_PI_2).sin()

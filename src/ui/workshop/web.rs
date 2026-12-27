@@ -162,7 +162,7 @@ fn parse(v: serde_json::Value) -> Option<Page> {
             slug: slug.into(),
             name,
             url,
-            id: 0,
+            id: Source::Online,
             thumb: None,
         });
     }

@@ -107,6 +107,24 @@ pub struct ArmAnimation {
     pub ring: f32,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct ShapeInk {
+    pub color: String,
+    pub alpha: f32,
+    pub blur: f32,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct EllipseAnimation {
+    pub width: f32,
+    pub height: f32,
+    pub stroke: f32,
+    pub side: u32,
+    pub fill: ShapeInk,
+    pub edge: ShapeInk,
+    pub end_fill: ShapeInk,
+    pub end_edge: ShapeInk,
+    pub bounce: bool,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Motion {
     // 0 off, 1 automatic, 2 left mouse, 3 right mouse
@@ -119,6 +137,8 @@ pub struct Motion {
     pub forward_loop: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub arms: Option<ArmAnimation>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ellipse: Option<EllipseAnimation>,
     pub reset_on_release: bool,
     pub scale: i32,
     pub turn: i32,
@@ -137,6 +157,7 @@ impl Default for Motion {
             sine: 0,
             forward_loop: false,
             arms: None,
+            ellipse: None,
             reset_on_release: false,
             scale: 135,
             turn: 0,
@@ -149,6 +170,16 @@ impl Default for Motion {
 impl Motion {
     fn normalize(&mut self) {
         self.trigger = self.trigger.min(3);
+        if let Some(e) = &mut self.ellipse {
+            e.width = e.width.clamp(0.01, 1024.);
+            e.height = e.height.clamp(0.01, 1024.);
+            e.stroke = e.stroke.clamp(0., 32.);
+            e.side = e.side.clamp(2, 1024);
+            for ink in [&mut e.fill, &mut e.edge, &mut e.end_fill, &mut e.end_edge] {
+                ink.alpha = ink.alpha.clamp(0., 1.);
+                ink.blur = ink.blur.clamp(0., 32.);
+            }
+        }
         if let Some(arms) = &mut self.arms {
             for pose in [&mut arms.start, &mut arms.end] {
                 pose.length = pose.length.clamp(0., 200.);

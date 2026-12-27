@@ -416,7 +416,6 @@ impl App {
             self.workshop.page = 1;
         }
         self.workshop.hide();
-        self.workshop.rx = None;
         self.tab = tab;
         self.confirm = None;
         self.capture = false;
@@ -503,7 +502,7 @@ impl App {
             tr("Настройка прицела", "Crosshair settings"),
             tr("Пресеты", "Presets"),
             tr("Доступные прицелы", "Available crosshairs"),
-            tr("Установлено в Steam", "Installed via Steam"),
+            tr("На компьютере", "On this PC"),
         ];
         let mut order = [0usize, 1, 2, 3];
         order.sort_by_key(|&n| -((n as i32 - self.tab).abs()));
@@ -1736,6 +1735,21 @@ mod tests {
         assert!(!app.c.Layers[0].gif.as_ref().unwrap().playing);
         click!(902., 575.);
         assert!(!app.c.Layers[0].gif.as_ref().unwrap().looping);
+        if std::env::var_os("MIRA_TEST_LOCAL").is_some() {
+            click!(660., 103.);
+            for _ in 0..100 {
+                frame(&mut app, vec![], "");
+                if app.workshop.rx.is_none() {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            frame(&mut app, vec![], "local-gallery");
+            assert_eq!(app.tab, 3);
+            click!(150., 391.);
+            assert_eq!(app.tab, 0, "{}", app.notice);
+            assert!(app.document.active.is_some());
+        }
         if std::env::var_os("MIRA_TEST_MODIO").is_some() {
             use windows_sys::Win32::UI::WindowsAndMessaging::*;
             unsafe {

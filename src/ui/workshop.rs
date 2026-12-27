@@ -9,7 +9,22 @@ use std::{
 };
 
 const DETAILS: &str = "https://steamcommunity.com/sharedfiles/filedetails/?id=";
-type Local = BTreeMap<u64, PathBuf>;
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub(super) enum Source {
+    Online,
+    Store(u64),
+    Steam(u64),
+}
+impl std::fmt::Display for Source {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Online => f.write_str("mod.io"),
+            Self::Store(n) => write!(f, "Crosshair X {n}"),
+            Self::Steam(n) => write!(f, "Steam {n}"),
+        }
+    }
+}
+type Local = BTreeMap<Source, PathBuf>;
 #[derive(Default)]
 pub(super) struct Browser {
     pub refresh: bool,
@@ -31,7 +46,7 @@ pub(super) struct Browser {
 }
 pub(super) struct Item {
     slug: String,
-    id: u64,
+    id: Source,
     name: String,
     url: String,
     thumb: Option<TextureHandle>,
@@ -39,10 +54,39 @@ pub(super) struct Item {
 pub(super) enum Event {
     List(Local, Option<Page>),
     Preview(usize, ColorImage),
+    Title(usize, String),
 }
 
+fn scan_store(dir: &std::path::Path, files: &mut Local) {
+    let Ok(_lock) = presets::lock_dir(dir) else {
+        return;
+    };
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("json"))
+            && let Some(id) = path
+                .file_stem()
+                .and_then(|n| n.to_str())
+                .and_then(|n| n.parse::<u64>().ok())
+            && regular(&path)
+        {
+            files.insert(Source::Store(id), path);
+        }
+    }
+}
 fn installed() -> Local {
     let mut files = Local::new();
+    if let Some(root) = std::env::var_os("APPDATA") {
+        scan_store(
+            &PathBuf::from(root).join("CrosshairX/crosshair-store"),
+            &mut files,
+        );
+    }
     let Ok(root) = winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER)
         .open_subkey(r"Software\Valve\Steam")
         .and_then(|k| k.get_value::<String, _>("SteamPath"))
@@ -74,7 +118,7 @@ fn installed() -> Local {
             let dir = entry.path();
             if let Ok(_lock) = presets::lock_dir(&dir) {
                 if let Some(path) = source_file(&dir) {
-                    files.insert(id, path);
+                    files.insert(Source::Steam(id), path);
                 }
             }
         }
@@ -112,6 +156,20 @@ fn regular(p: &std::path::Path) -> bool {
     p.symlink_metadata().is_ok_and(|m| {
         m.is_file() && m.file_attributes() & 0x400 == 0 && m.len() <= 16 * 1024 * 1024
     })
+}
+fn store_preview(path: &std::path::Path) -> Option<(String, image::RgbaImage)> {
+    let _lock = presets::lock_dir(path.parent()?).ok()?;
+    if !regular(path) {
+        return None;
+    }
+    let (name, c) = presets::import(path)?.into_iter().flatten().next()?;
+    let zoom = if c.Mode == 4 {
+        (64. / crate::render::extent(&c)).min(4.)
+    } else {
+        2.
+    };
+    let img = crate::render::rgba(&crate::render::render(&c, None, zoom));
+    Some((name, img))
 }
 fn local_preview(path: &std::path::Path) -> Option<Vec<u8>> {
     let dir = path.parent()?;
@@ -206,7 +264,7 @@ fn previews(tx: mpsc::Sender<Event>, local: Local, items: Option<Page>) {
     let jobs: Vec<_> = items
         .iter()
         .flat_map(|p| &p.items)
-        .map(|i| (i.url.clone(), local.get(&i.id).cloned()))
+        .map(|i| (i.url.clone(), local.get(&i.id).cloned(), i.id))
         .collect();
     if tx.send(Event::List(local, items)).is_err() {
         return;
@@ -216,14 +274,22 @@ fn previews(tx: mpsc::Sender<Event>, local: Local, items: Option<Page>) {
             let tx = &tx;
             let jobs = &jobs;
             scope.spawn(move || {
-                for (i, (url, path)) in jobs.iter().enumerate().skip(n).step_by(3) {
-                    let bytes = path
-                        .as_deref()
-                        .and_then(local_preview)
-                        .or_else(|| (!url.is_empty()).then(|| fetch(url)).flatten());
-                    if let Some(bytes) = bytes
-                        && let Some(im) = crate::import::thumbnail(&bytes)
-                    {
+                for (i, (url, path, source)) in jobs.iter().enumerate().skip(n).step_by(3) {
+                    let im = if matches!(source, Source::Store(_)) {
+                        let Some((name, im)) = path.as_deref().and_then(store_preview) else {
+                            continue;
+                        };
+                        if name != "Imported" && tx.send(Event::Title(i, name)).is_err() {
+                            return;
+                        }
+                        Some(im)
+                    } else {
+                        path.as_deref()
+                            .and_then(local_preview)
+                            .or_else(|| (!url.is_empty()).then(|| fetch(url)).flatten())
+                            .and_then(|bytes| crate::import::thumbnail(&bytes))
+                    };
+                    if let Some(im) = im {
                         let im = if im.width().max(im.height()) > 160 {
                             image::DynamicImage::ImageRgba8(im)
                                 .thumbnail(160, 160)
@@ -277,7 +343,7 @@ impl Browser {
                     .map(|&id| Item {
                         slug: String::new(),
                         id,
-                        name: format!("Steam {id}"),
+                        name: id.to_string(),
                         url: String::new(),
                         thumb: None,
                     })
@@ -302,6 +368,7 @@ impl Browser {
                         self.count = 0;
                     }
                 }
+                Ok(Event::Title(i, name)) => self.items[i].name = name,
                 Ok(Event::Preview(i, color)) => {
                     self.items[i].thumb = Some(ui.ctx().load_texture(
                         "catalog",
@@ -322,6 +389,7 @@ impl Browser {
 impl Browser {
     pub(super) fn hide(&mut self) {
         self.items.clear();
+        self.rx = None;
         self.web = None;
     }
     pub(super) fn toast(&mut self, ui: &Ui) {
@@ -492,7 +560,7 @@ impl App {
                 b.refresh = true;
             }
         } else {
-            text(ui, 56., 174., t("Файлы Steam", "Steam files"), 22., WHITE);
+            text(ui, 56., 174., "Crosshair X  ·  Steam", 22., WHITE);
             if btn(
                 ui,
                 rect(260., 157., 110., 34.),
@@ -586,8 +654,8 @@ impl App {
                 t("Загрузка…", "Loading…")
             } else if local {
                 t(
-                    "В библиотеках Steam нет загруженных прицелов Crosshair X.",
-                    "No downloaded Crosshair X items in Steam libraries.",
+                    "В Crosshair X и Steam нет локальных прицелов.",
+                    "No local crosshairs found in Crosshair X or Steam.",
                 )
             } else {
                 t("Ничего не найдено", "No matches")
@@ -631,7 +699,7 @@ impl App {
                                 &if modio {
                                     "mod.io".into()
                                 } else {
-                                    format!("#{}", item.id)
+                                    item.id.to_string()
                                 },
                                 14.,
                                 MUTED,
@@ -640,8 +708,10 @@ impl App {
                         if hit(u, area).clicked() {
                             if modio {
                                 open(&format!("{}/{}", web::URL, item.slug))
-                            } else {
-                                open(&format!("{DETAILS}{}", item.id))
+                            } else if let Source::Steam(id) = item.id {
+                                open(&format!("{DETAILS}{id}"))
+                            } else if let Some(path) = b.local.get(&item.id) {
+                                action = Some((item.id, path.clone()));
                             }
                         }
                         let title = rect(x + 5., y + 106., w - 10., 30.);
@@ -709,7 +779,7 @@ impl App {
                         || name.eq_ignore_ascii_case("crosshairImage")
                         || name.eq_ignore_ascii_case("preview")
                     {
-                        *name = format!("Steam {id}");
+                        *name = id.to_string();
                     }
                 }
                 self.import_batch(&path, batch);
@@ -742,4 +812,21 @@ impl App {
             ));
         }
     }
+}
+
+#[test]
+#[ignore = "Checks actual Crosshair X files on this computer"]
+fn local_gallery() {
+    let all = installed();
+    println!("{} total", all.len());
+    let mut count = 0;
+    for (id, path) in all {
+        if matches!(id, Source::Store(_)) {
+            let (name, im) = store_preview(&path).unwrap_or_else(|| panic!("{id}"));
+            println!("{id} {name} {}", im.width());
+            assert!(im.pixels().any(|p| p[3] > 0));
+            count += 1;
+        }
+    }
+    assert!(count > 0);
 }
