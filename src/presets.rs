@@ -200,6 +200,22 @@ impl Store {
         }
         Ok(self.root.join(DIRS[cat]).join(format!("{name}.mira")))
     }
+    pub fn named(&self, name: &str) -> io::Result<Entry> {
+        for cat in 0..DIRS.len() {
+            let p = self.path(name, cat)?;
+            if exists(&p)? {
+                let style = parse(&read(&p, MAX)?)?;
+                if category(&style) != cat {
+                    return Err(invalid());
+                }
+                return Ok(Entry {
+                    Name: name.into(),
+                    Style: style,
+                });
+            }
+        }
+        Err(invalid())
+    }
     fn verify(&self, e: &Entry) -> io::Result<PathBuf> {
         let p = self.path(&e.Name, category(&e.Style))?;
         if parse(&read(&p, MAX)?)? != e.Style {

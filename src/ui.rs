@@ -13,6 +13,7 @@ mod editor;
 mod files;
 mod help;
 mod history;
+mod hotkeys;
 mod layers;
 mod paint;
 mod workshop;
@@ -152,6 +153,8 @@ pub struct App {
     pub quit: bool,
     pub window: chrome::WindowState,
     pub capture: bool,
+    keys: hotkeys::Keys,
+    pub held: Option<Config>,
     pub moving: bool,
     pub screens: Vec<Screen>,
     pub hot: i32,
@@ -213,6 +216,8 @@ impl App {
         }
         Ok(Self {
             hwnd,
+            keys: hotkeys::Keys::load(&dir),
+            held: None,
             dir,
             c,
             choice: !auto,
@@ -347,6 +352,10 @@ impl App {
         self.moving = false;
     }
     pub fn shortcut(&mut self, key: i32, m: Modifiers) {
+        if self.keys.record.is_some() {
+            self.record_key(key, m);
+            return;
+        }
         if key == 27 {
             self.capture = false;
             return;
@@ -362,7 +371,18 @@ impl App {
         if self.hot != 0 && (flags, key) == (self.c.Mods, self.c.Vk) {
             return;
         }
-        if let Some(id) = win::bind(self.hwnd, self.hot, flags, key) {
+        if self.keys.conflict(key, flags, None) {
+            self.notice = l(
+                self.c.English,
+                "Сочетание уже назначено",
+                "Shortcut already assigned",
+            )
+            .into();
+        } else if let Some(id) = if self.global_enabled() {
+            win::bind(self.hwnd, self.hot, flags, key)
+        } else {
+            Some(0)
+        } {
             self.hot = id;
             self.c.Mods = flags;
             self.c.Vk = key;
@@ -398,15 +418,20 @@ impl App {
         } else {
             current.map_or(0, |i| (i + 1) % n)
         };
+        self.activate_entry(entries[idx].clone());
+        Some(entries[idx].Name.clone())
+    }
+    fn activate_entry(&mut self, entry: Entry) {
         self.history.open_document();
-        self.document.active = Some(entries[idx].clone());
-        self.c.apply(entries[idx].Style.clone());
+        self.c.apply(entry.Style.clone());
+        self.document.active = Some(entry);
         self.page = 0;
         self.canvas = Canvas::default();
         self.studio = Default::default();
         self.photo = None;
         self.confirm = None;
-        Some(entries[idx].Name.clone())
+        self.remove_layer = None;
+        self.simulate = 0;
     }
     fn go(&mut self, tab: i32) {
         self.remove_layer = None;
@@ -416,6 +441,7 @@ impl App {
             self.workshop.page = 1;
         }
         self.workshop.hide();
+        self.keys.record = None;
         self.tab = tab;
         self.confirm = None;
         self.capture = false;
@@ -465,10 +491,14 @@ impl App {
         text(ui, 76., 45., "Crosshair Mira", 25., WHITE);
         text(ui, 248., 47., "BETA", 12., MINT);
         let gear = rect(484. + extra / 2., 19., 52., 52.);
-        if btn(ui, gear, "", self.tab == 4) {
+        if btn(ui, gear, "", matches!(self.tab, 4 | 5)) {
             self.go(if self.tab == 4 { 0 } else { 4 })
         }
-        let col = if self.tab == 4 { MINT } else { WHITE };
+        let col = if matches!(self.tab, 4 | 5) {
+            MINT
+        } else {
+            WHITE
+        };
         let hub = gear.center();
         ui.painter()
             .circle_stroke(hub, 5.5, Stroke::new(5.5_f32, col));
@@ -566,6 +596,7 @@ impl App {
             1 => self.library(ui),
             2 | 3 => self.workshop(ui),
             4 => self.settings(ui),
+            5 => self.hotkey_menu(ui),
             _ => {
                 center(
                     ui,
@@ -583,41 +614,17 @@ impl App {
                 );
             }
         }
-        if self.tab != 0 || self.c.Mode < 2 {
-            let hot = if self.capture {
-                tr("Нажмите сочетание…", "Press shortcut…").to_string()
-            } else if self.hot == 0 {
-                tr("Назначить сочетание", "Set shortcut").to_string()
-            } else {
-                format!(
-                    "{}{}{}{}",
-                    if self.c.Mods & 2 != 0 { "Ctrl + " } else { "" },
-                    if self.c.Mods & 1 != 0 { "Alt + " } else { "" },
-                    if self.c.Mods & 4 != 0 { "Shift + " } else { "" },
-                    win::key_name(self.c.Vk)
-                )
-            };
-            if btn(ui, rect(30., 720. + dy, 188., 34.), &hot, self.capture) {
-                self.capture = !self.capture;
-                self.notice.clear()
+        if self.tab != 5 && (self.tab != 0 || self.c.Mode < 2) {
+            if btn(
+                ui,
+                rect(30., 720. + dy, 188., 34.),
+                tr("Горячие клавиши", "Hotkeys"),
+                false,
+            ) {
+                self.go(5);
             }
-            let hint = if self.capture {
-                tr(
-                    "Ctrl, Alt или Shift + клавиша либо F1–F24   ·   Esc — отмена",
-                    "Ctrl, Alt or Shift + key or F1–F24   ·   Esc to cancel",
-                )
-            } else if self.hot == 0 && self.tried {
-                tr(
-                    "Сочетание занято. Выберите другое.",
-                    "Shortcut unavailable. Choose another.",
-                )
-            } else {
-                tr(
-                    "Скрыть / показать прицел   ·   Нажмите для замены",
-                    "Toggle crosshair   ·   Click the shortcut to change it",
-                )
-            };
-            text(ui, 232., 737. + dy, hint, 13., MUTED);
+            let label = self.global_label();
+            text(ui, 232., 737. + dy, &label, 13., MUTED);
             if self.tab == 0
                 && btn(
                     ui,
@@ -647,6 +654,14 @@ impl App {
         self.close_dialog(ui);
     }
     fn settings(&mut self, ui: &mut Ui) {
+        if btn(
+            ui,
+            rect(316., 172., 154., 33.),
+            l(self.c.English, "Горячие клавиши", "Hotkeys"),
+            false,
+        ) {
+            self.go(5);
+        }
         text(ui, 74., 647., "Xbox Game Bar", 17., WHITE);
         if btn(
             ui,
@@ -1552,6 +1567,29 @@ mod tests {
         click!(580., 430.);
         assert!(app.c.English);
         frame(&mut app, vec![], "settings");
+        click!(375., 189.);
+        assert_eq!(app.tab, 5);
+        frame(&mut app, vec![], "hotkeys");
+        click!(865., 500.);
+        frame(&mut app, vec![], "hotkeys-add");
+        click!(700., 322.);
+        assert!(app.recording_input());
+        app.shortcut(75, ctrl);
+        assert!(!app.capture);
+        frame(&mut app, vec![], "hotkeys-bound");
+        app.c.English = false;
+        frame(&mut app, vec![], "");
+        click!(398., 323.);
+        frame(&mut app, vec![], "hotkeys-actions");
+        click!(263., 401.);
+        assert!(app.needs_inputs());
+        frame(&mut app, vec![], "hotkeys-ru");
+        click!(320., 273.);
+        assert!(!app.global_enabled());
+        click!(320., 273.);
+        assert!(app.global_enabled());
+        app.c.English = true;
+        frame(&mut app, vec![], "");
         click!(290., 108.);
         assert_eq!(app.tab, 1);
         app.name = "Mira Русский".into();

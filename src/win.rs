@@ -527,6 +527,7 @@ pub fn start(auto: bool, hidden: bool) {
         let mut player = crate::motion::Player::default();
         let mut frames = crate::render::FrameCache::default();
         let mut ticking = false;
+        let mut polling = false;
         let mut frame_changed = false;
         let mut gif_revision = 0;
         let animation_clock = Instant::now();
@@ -732,17 +733,31 @@ pub fn start(auto: bool, hidden: bool) {
                 last = None;
             }
             if !app.choice {
-                let changed = last.as_ref() != Some(&app.c);
+                let need = app.needs_inputs();
+                if need != polling {
+                    polling = need;
+                    if polling {
+                        SetTimer(h, 5, 15, None);
+                    } else {
+                        KillTimer(h, 5);
+                    }
+                }
+                app.clamp_position();
+                let output = app.held.as_ref().unwrap_or(&app.c);
+                if app.global_enabled() && app.hot == 0 && !app.tried {
+                    app.tried = true;
+                    app.hot = bind(h, 0, output.Mods, output.Vk).unwrap_or(0);
+                }
+                let changed = last.as_ref() != Some(output);
                 if changed {
                     app.gifs
-                        .sync(&app.c, animation_clock.elapsed().as_secs_f64() * 1000.);
+                        .sync(output, animation_clock.elapsed().as_secs_f64() * 1000.);
                 }
                 let animate = !moving
-                    && app.c.Mode == 4
-                    && (app.c.Visible || (!in_tray && IsIconic(h) == 0 && app.show_motion()))
+                    && output.Mode == 4
+                    && (output.Visible || (!in_tray && IsIconic(h) == 0 && app.show_motion()))
                     && (app.gifs.running()
-                        || app
-                            .c
+                        || output
                             .Layers
                             .iter()
                             .any(|l| l.visible && l.motion.trigger != 0));
@@ -761,46 +776,57 @@ pub fn start(auto: bool, hidden: bool) {
                 if changed || frame_changed || gif_revision != app.gifs.revision {
                     gif_revision = app.gifs.revision;
                     frame_changed = false;
-                    if app.hot == 0 && !app.tried {
-                        app.tried = true;
-                        app.hot = bind(h, 0, app.c.Mods, app.c.Vk).unwrap_or(0);
-                    }
                     let m = app.monitor();
-                    app.clamp_position();
+
                     if let Some(name) = selected.take() {
                         label = name;
                     } else if changed && let Some(old) = last.as_ref() {
                         let mut prior = old.clone();
-                        prior.Visible = app.c.Visible;
-                        prior.English = app.c.English;
-                        if prior != app.c {
+                        prior.Visible = output.Visible;
+                        prior.English = output.English;
+                        if prior != *output {
                             label.clear();
                         }
                     }
-                    let pix = (app.c.Visible || moving).then(|| {
-                        if ticking
-                            || (app.c.Mode == 4 && app.c.Layers.iter().any(|l| l.gif.is_some()))
-                        {
-                            frames.draw_live(&app.c, 1., &app.phase, &app.gifs)
-                        } else {
-                            app.raster()
-                        }
-                    });
+                    let pix = if output.Visible || moving {
+                        Some({
+                            if ticking
+                                || (output.Mode == 4
+                                    && output.Layers.iter().any(|l| l.gif.is_some()))
+                            {
+                                frames.draw_live(output, 1., &app.phase, &app.gifs)
+                            } else {
+                                if app.held.is_some() {
+                                    let art = match output.Mode {
+                                        2 => crate::model::decode(&output.Drawing),
+                                        3 => crate::model::decode(&output.Picture),
+                                        _ => None,
+                                    };
+                                    crate::render::render(output, art.as_ref(), 1.)
+                                } else {
+                                    app.raster()
+                                }
+                            }
+                        })
+                    } else {
+                        None
+                    };
+                    let output = app.held.as_ref().unwrap_or(&app.c);
                     let available = !moving
                         && m.primary
-                        && app.c.X == 0
-                        && app.c.Y == 0
+                        && output.X == 0
+                        && output.Y == 0
                         && pix.as_ref().is_some_and(|p| p.width() <= 1024);
                     if let Some(bar) = &bridge {
                         crate::gamebar::Bridge::publish(
                             bar,
-                            &app.c,
+                            output,
                             &label,
                             if available { pix.as_ref() } else { None },
                         );
                     }
                     if let Some(pix) = pix.filter(|_| !available || !pinned) {
-                        overlay(ov, &app.c, m, &pix, moving);
+                        overlay(ov, output, m, &pix, moving);
                         if moving && IsWindowVisible(h) != 0 {
                             // Keep Escape and mouse capture on the independent drag handle.
                             SetActiveWindow(ov);
@@ -816,7 +842,7 @@ pub fn start(auto: bool, hidden: bool) {
                         ShowWindow(ov, SW_HIDE);
                     }
                     if changed {
-                        last = Some(app.c.clone());
+                        last = Some(output.clone());
                         SetTimer(h, 2, 350, None);
                     }
                 }
@@ -864,6 +890,13 @@ pub fn start(auto: bool, hidden: bool) {
                 }
             }
             if id == WM_TIMER && msg.hwnd == h {
+                if v == 5 {
+                    let external = GetForegroundWindow() != h || in_tray || IsIconic(h) != 0;
+                    if let Some(name) = app.poll_bindings(external) {
+                        selected = Some(name);
+                    }
+                    continue;
+                }
                 if v == 4 {
                     if ticking {
                         let external = GetForegroundWindow() != h;
@@ -876,18 +909,19 @@ pub fn start(auto: bool, hidden: bool) {
                             trigger == 2 || (external && GetAsyncKeyState(VK_LBUTTON as i32) < 0);
                         let right =
                             trigger == 3 || (external && GetAsyncKeyState(VK_RBUTTON as i32) < 0);
+                        let output = app.held.as_ref().unwrap_or(&app.c);
                         let phase = player.tick(
-                            &app.c,
+                            output,
                             animation_clock.elapsed().as_secs_f64() * 1000.,
                             left,
                             right,
                         );
                         let gif_changed = app
                             .gifs
-                            .tick(&app.c, animation_clock.elapsed().as_secs_f64() * 1000.);
+                            .tick(output, animation_clock.elapsed().as_secs_f64() * 1000.);
                         if app.phase != phase || gif_changed {
                             app.phase = phase;
-                            frame_changed = app.c.Visible;
+                            frame_changed = output.Visible;
                             redraw = app.show_motion();
                         }
                     }
@@ -924,7 +958,7 @@ pub fn start(auto: bool, hidden: bool) {
                 app.screens = screens();
                 last = None;
             }
-            if id == WM_HOTKEY && v == app.hot as usize {
+            if id == WM_HOTKEY && app.hot != 0 && v == app.hot as usize {
                 if !app.capture && !moving {
                     app.c.Visible = !app.c.Visible;
                     redraw = true;
@@ -966,6 +1000,25 @@ pub fn start(auto: bool, hidden: bool) {
             if msg.hwnd == h {
                 let mods = modifiers();
                 redraw = true;
+                if app.recording_input() {
+                    let button = match id {
+                        WM_LBUTTONDOWN => 1,
+                        WM_RBUTTONDOWN => 2,
+                        WM_MBUTTONDOWN => 4,
+                        WM_XBUTTONDOWN => {
+                            if v >> 16 == 1 {
+                                5
+                            } else {
+                                6
+                            }
+                        }
+                        _ => 0,
+                    };
+                    if button != 0 {
+                        app.shortcut(button, mods);
+                        continue;
+                    }
+                }
                 match id {
                     windows_sys::Win32::UI::Controls::WM_MOUSELEAVE => {
                         tracking = false;

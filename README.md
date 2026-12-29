@@ -1,4 +1,4 @@
-# Crosshair Mira 0.3.0-beta.33
+# Crosshair Mira 0.3.0-beta.34
 
 **English** · [Русский](README.ru.md)
 
@@ -21,7 +21,12 @@ Open **Win + G → Widgets → Crosshair Mira**. Use the arrows to switch saved 
 
 Choose **English** or **Русский** each time you start the app manually. Both languages use the same local presets and settings.
 
-Press **Ctrl + Alt + H** to hide or show the crosshair. Click the shortcut at the bottom of the editor to change it. If the overlay disappears in exclusive fullscreen mode, try borderless windowed mode.
+Press **Ctrl + Alt + H** to hide or show the crosshair. Open **Settings → Hotkeys** to rebind or disable the global shortcut. If the overlay disappears in exclusive fullscreen mode, try borderless windowed mode.
+
+**Aim, Fire and Reload** default to right mouse, left mouse and R. Their actions start disabled. Press to toggle visibility or select a preset. Hold to hide, show or temporarily display a preset. The most recent hold wins. Release it to restore the previous state. **Quick access → New** adds a preset binding. Click the key field and press a key, a modified key or a mouse button. Backspace clears the binding and Esc cancels. Choose an XInput gamepad button or trigger in the last column.
+
+Gameplay bindings listen outside Mira, including in the tray and other desktop applications. They do not consume the game's input. The global shortcut accepts Ctrl, Alt or Shift combinations or F1–F24. Bindings are local to this PC in `hotkeys.xml`. Re-select presets after renaming them.
+
 
 ## App settings
 
@@ -130,5 +135,5 @@ To regenerate the bundled widget, run `.\gamebar\build.ps1` with MSVC x64 and Wi
 
 ### SHA-256
 
-- Crosshair Mira.exe  `d3224b2bc8edcdf7aa91f211489987db5f1cc1dbd553ef06b8af9f4b28408a8c`
-- CrosshairMira-Setup.msi  `615be6344fae953cd6f391dbd36eedd7c2da52e8dae2ee9fe66c7be7809f294c`
+- Crosshair Mira.exe  `8c482ff241e188b679f0835cae8937102cce6f6105451d1c34dfcb00c6399c88`
+- CrosshairMira-Setup.msi  `dc381f1792f875ab42d022c6709c2748567b5aab3bb4f4b0a216e7285c656a52`
