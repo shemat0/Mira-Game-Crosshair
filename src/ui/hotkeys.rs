@@ -12,6 +12,7 @@ enum Action {
     Toggle,
     Hide,
     Show,
+    Only,
     Select,
     Preview,
 }
@@ -29,6 +30,7 @@ impl Action {
             ),
             Self::Hide => l(en, "Скрыть · удержание", "Hide · hold"),
             Self::Show => l(en, "Показать · удержание", "Show · hold"),
+            Self::Only => l(en, "Только при удержании", "Only while held"),
             Self::Select => l(en, "Выбрать пресет · нажатие", "Select preset · press"),
             Self::Preview => l(en, "Показать пресет · удержание", "Show preset · hold"),
         }
@@ -187,7 +189,7 @@ impl Keys {
                 continue;
             }
             match b.action {
-                Action::Off => {}
+                Action::Off | Action::Only => {}
                 Action::Hide | Action::Show | Action::Preview => self.holds.push(i),
                 _ => actions.push(i),
             }
@@ -204,6 +206,30 @@ impl App {
     }
     pub fn overlay_config(&self) -> &Config {
         self.held.as_ref().unwrap_or(&self.c)
+    }
+    pub fn mouse_bindings(&self) -> bool {
+        self.keys
+            .settings
+            .rows
+            .iter()
+            .any(|b| matches!(b.key, 1 | 2 | 4..=6) && b.action != Action::Off)
+    }
+    pub fn waiting_for_hold(&self) -> bool {
+        let mut gated = false;
+        for (i, b) in self.keys.settings.rows.iter().enumerate() {
+            if b.action == Action::Only && (b.key != 0 || b.pad != 0) {
+                if self.keys.down & (1 << i) != 0
+                    && !self.capture
+                    && !self.window.prompt
+                    && self.position.is_none()
+                    && !self.moving
+                {
+                    return false;
+                }
+                gated = true;
+            }
+        }
+        gated
     }
     pub fn needs_inputs(&self) -> bool {
         let s = &self.keys.settings;
@@ -280,13 +306,21 @@ impl App {
     pub fn pressed_bindings(&self) -> u64 {
         self.keys.down
     }
-    pub fn poll_bindings(&mut self, external: bool, right_event: Option<bool>) -> Option<String> {
+    pub fn poll_bindings(
+        &mut self,
+        external: bool,
+        right_event: Option<bool>,
+        raw_buttons: u8,
+    ) -> Option<String> {
         let settings = &self.keys.settings;
         let down = |k| {
             if k == 2
                 && let Some(pressed) = right_event
             {
                 return pressed;
+            }
+            if matches!(k, 1 | 2 | 4..=6) && raw_buttons & (1 << k) != 0 {
+                return true;
             }
             unsafe { GetAsyncKeyState(k) < 0 }
         };
@@ -599,6 +633,7 @@ impl App {
                                 Action::Toggle,
                                 Action::Hide,
                                 Action::Show,
+                                Action::Only,
                                 Action::Select,
                                 Action::Preview,
                             ] {
@@ -721,7 +756,19 @@ impl App {
                 )
                 .into();
             } else {
+                if settings
+                    .rows
+                    .iter()
+                    .zip(&self.keys.settings.rows)
+                    .any(|(new, old)| new.action == Action::Only && old.action != Action::Only)
+                {
+                    self.c.Visible = true;
+                }
                 self.keys.settings = settings;
+                self.keys.holds.clear();
+                self.keys.applied = None;
+                self.held = None;
+                self.keys.down = 0;
                 self.notice.clear();
                 self.save_keys();
             }
@@ -864,6 +911,13 @@ mod tests {
             assert_eq!(flag, visible);
             assert_eq!(side > 0, visible);
         }
+        a.keys.settings.rows[0].action = Action::Only;
+        a.input_state(true, 0, 0, |_| false);
+        assert!(a.c.Visible && a.waiting_for_hold());
+        a.input_state(true, 0, 0, |k| k == 2);
+        assert!(a.c.Visible && !a.waiting_for_hold());
+        a.input_state(true, 0, 0, |_| false);
+        assert!(a.c.Visible && a.waiting_for_hold());
         drop(bar);
         drop(a);
         std::fs::remove_dir_all(dir).unwrap();

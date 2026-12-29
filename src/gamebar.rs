@@ -162,7 +162,7 @@ pub fn install() -> bool {
     fn register() -> std::io::Result<bool> {
         let dir = crate::model::data_dir().join("GameBar");
         fs::create_dir_all(&dir)?;
-        let dest = dir.join(format!("widget-0.3.0.6-{}", unsafe { GetTickCount64() }));
+        let dest = dir.join(format!("widget-0.3.0.7-{}", unsafe { GetTickCount64() }));
         {
             fs::create_dir(&dest)?;
             let bytes = include_bytes!("../gamebar/widget.zip");
@@ -175,7 +175,7 @@ pub fn install() -> bool {
         let status=Command::new(powershell).creation_flags(0x08000000)
           .env("MIRA_WIDGET_MANIFEST",dest.join("AppxManifest.xml"))
           .args(["-NoProfile","-NonInteractive","-Command",
-             "$ErrorActionPreference='Stop'; $p=Get-AppxPackage CrosshairMira.GameBar; if(!$p -or [version]$p.Version -lt [version]'0.3.0.6'){ Add-AppxPackage -Register $env:MIRA_WIDGET_MANIFEST }else{exit 20}"])
+             "$ErrorActionPreference='Stop'; $p=Get-AppxPackage CrosshairMira.GameBar; if(!$p -or [version]$p.Version -lt [version]'0.3.0.7'){ Add-AppxPackage -Register $env:MIRA_WIDGET_MANIFEST }else{exit 20}"])
           .status()?;
         if status.code() == Some(20) {
             // This staging directory was created above and never registered.

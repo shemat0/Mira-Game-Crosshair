@@ -59,7 +59,7 @@ struct MiraApp : ApplicationT<MiraApp> {
     LONG revision{};
     bool ready=false, english=false;
     int side=0;
-    bool previousPinned=false, initialized=false;
+    bool previousActive=false,previousPinned=false, previousThrough=false, initialized=false;
     double previousScale=0,previousOpacity=-1;
     LONG lastRevision=-1;
     void OnLaunched(LaunchActivatedEventArgs const&){show(nullptr);}
@@ -122,9 +122,11 @@ struct MiraApp : ApplicationT<MiraApp> {
     }
     void tick() noexcept{
         try{
-            bool pinned=widget && widget.Pinned() && widget.Visible() &&
+            bool through=widget && widget.ClickThroughEnabled();
+            bool pinned=widget && widget.Pinned() &&
                 widget.GameBarDisplayMode()==XboxGameBarDisplayMode::PinnedOnly;
             if(!initialized || pinned!=previousPinned){
+            root.IsHitTestVisible(!pinned);
             controls.Visibility(pinned?Visibility::Collapsed:Visibility::Visible);
             if(pinned)root.Background(nullptr);else root.Background(brush(16,18,22));
             }
@@ -162,11 +164,11 @@ struct MiraApp : ApplicationT<MiraApp> {
             double scale=Windows::Graphics::Display::DisplayInformation::GetForCurrentView().RawPixelsPerViewPixel();
             double extent=side/scale;
             bool fits=extent<=root.ActualHeight() && extent<=root.ActualWidth();
-            bool active=pinned && ready && fits && revision;
+            bool active=pinned && widget.Visible() && ready && fits && revision;
             if(io.p && widget)io.set(1,active?now:0);
             auto opacity=pinned?widget.RequestedOpacity():1.;
-            if(initialized&&previousPinned==pinned&&lastRevision==revision&&previousScale==scale&&previousOpacity==opacity&&fits)return;
-            initialized=true;previousPinned=pinned;lastRevision=revision;previousScale=scale;previousOpacity=opacity;
+            if(initialized&&previousActive==active&&previousThrough==through&&previousPinned==pinned&&lastRevision==revision&&previousScale==scale&&previousOpacity==opacity&&fits)return;
+            initialized=true;previousActive=active;previousThrough=through;previousPinned=pinned;lastRevision=revision;previousScale=scale;previousOpacity=opacity;
             image.Visibility(ready&&side&&(!pinned||active)?Visibility::Visible:Visibility::Collapsed);
             image.Width(pinned?extent:std::min(54.,extent*4.));image.Height(image.Width());
             image.Opacity(opacity);
@@ -175,6 +177,7 @@ struct MiraApp : ApplicationT<MiraApp> {
             center.IsEnabled(widget!=nullptr);
             center.Content(box_value(hstring(english?L"Center":L"В центр")));
             hint.Text(!widget?L"Win + G  ·  Widgets  ·  Crosshair Mira":
+              !through?(english?L"Win + G: enable click-through":L"Win + G: включите сквозные щелчки"):
               !fits?(english?L"Large preset uses desktop overlay":L"Большой прицел показан через Mira"):
               english?L"‹ ›  Presets   ·   Pin to show in game":L"‹ ›  Пресеты   ·   Закрепите для игры");
         }catch(...){ if(io.p && widget)io.set(1,0); }

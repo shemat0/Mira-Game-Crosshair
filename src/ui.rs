@@ -520,7 +520,9 @@ impl App {
         if btn(
             ui,
             rect(808. + extra, 82., 182., 38.),
-            if visible {
+            if visible && self.waiting_for_hold() {
+                tr("○   Жду удержания", "○   Waiting for hold")
+            } else if visible {
                 tr("●   Прицел включён", "●   Crosshair on")
             } else {
                 tr("○   Прицел выключен", "○   Crosshair off")

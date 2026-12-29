@@ -20,6 +20,61 @@ use windows_sys::Win32::{
     UI::{Controls::Dialogs::*, HiDpi::*, Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
 };
 
+use windows_sys::Win32::UI::Input as raw;
+
+unsafe fn watch_mouse(h: HWND, enable: bool) -> bool {
+    let device = raw::RAWINPUTDEVICE {
+        usUsagePage: 1,
+        usUsage: 2,
+        dwFlags: if enable {
+            raw::RIDEV_INPUTSINK | raw::RIDEV_DEVNOTIFY
+        } else {
+            raw::RIDEV_REMOVE
+        },
+        hwndTarget: if enable { h } else { null_mut() },
+    };
+    raw::RegisterRawInputDevices(&device, 1, size_of::<raw::RAWINPUTDEVICE>() as u32) != 0
+}
+fn mouse_edges(mut buttons: u8, flags: u16) -> u8 {
+    // RI_MOUSE_* pairs are ordered left, right, middle, X1, X2.
+    for (i, key) in [1, 2, 4, 5, 6].into_iter().enumerate() {
+        if flags & (1 << (2 * i)) != 0 {
+            buttons |= 1 << key;
+        }
+        if flags & (2 << (2 * i)) != 0 {
+            buttons &= !(1 << key);
+        }
+    }
+    buttons
+}
+unsafe fn raw_mouse(l: LPARAM, buttons: u8) -> u8 {
+    let mut packet: raw::RAWINPUT = zeroed();
+    let mut len = size_of::<raw::RAWINPUT>() as u32;
+    let read = raw::GetRawInputData(
+        l as _,
+        raw::RID_INPUT,
+        (&mut packet as *mut raw::RAWINPUT).cast(),
+        &mut len,
+        size_of::<raw::RAWINPUTHEADER>() as u32,
+    );
+    if read != u32::MAX
+        && read as usize >= size_of::<raw::RAWINPUTHEADER>() + size_of::<raw::RAWMOUSE>()
+        && packet.header.dwType == raw::RIM_TYPEMOUSE
+    {
+        return mouse_edges(buttons, packet.data.mouse.Anonymous.Anonymous.usButtonFlags);
+    }
+    buttons
+}
+#[test]
+fn raw_mouse_holds_survive_motion_and_release_independently() {
+    let both = mouse_edges(0, 5);
+    assert_eq!(both, 6);
+    assert_eq!(mouse_edges(both, 0), both);
+    assert_eq!(mouse_edges(both, 8), 2);
+    assert_eq!(mouse_edges(2, 2), 0);
+    assert_eq!(mouse_edges(0, 0x400), 0);
+}
+
 fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain([0]).collect()
 }
@@ -528,6 +583,9 @@ pub fn start(auto: bool, hidden: bool) {
         let mut frames = crate::render::FrameCache::default();
         let mut ticking = false;
         let mut polling = false;
+        let mut mouse_requested = false;
+        let mut buttons = 0u8;
+        let mut waiting = false;
         let mut frame_changed = false;
         let mut gif_revision = 0;
         let animation_clock = Instant::now();
@@ -733,6 +791,12 @@ pub fn start(auto: bool, hidden: bool) {
                 last = None;
             }
             if !app.choice {
+                let watch = app.mouse_bindings();
+                if watch != mouse_requested {
+                    watch_mouse(h, watch); // Async polling remains available if registration fails.
+                    mouse_requested = watch;
+                    buttons = 0;
+                }
                 let need = app.needs_inputs();
                 if need != polling {
                     polling = need;
@@ -748,14 +812,17 @@ pub fn start(auto: bool, hidden: bool) {
                     app.tried = true;
                     app.hot = bind(h, 0, output.Mods, output.Vk).unwrap_or(0);
                 }
-                let changed = last.as_ref() != Some(output);
+                let gate = app.waiting_for_hold();
+                let changed = last.as_ref() != Some(output) || gate != waiting;
+                waiting = gate;
                 if changed {
                     app.gifs
                         .sync(output, animation_clock.elapsed().as_secs_f64() * 1000.);
                 }
                 let animate = !moving
                     && output.Mode == 4
-                    && (output.Visible || (!in_tray && IsIconic(h) == 0 && app.show_motion()))
+                    && ((output.Visible && !waiting)
+                        || (!in_tray && IsIconic(h) == 0 && app.show_motion()))
                     && (app.gifs.running()
                         || output
                             .Layers
@@ -788,7 +855,7 @@ pub fn start(auto: bool, hidden: bool) {
                             label.clear();
                         }
                     }
-                    let pix = if output.Visible || moving {
+                    let pix = if (output.Visible && !waiting) || moving {
                         Some({
                             if ticking
                                 || (output.Mode == 4
@@ -848,8 +915,41 @@ pub fn start(auto: bool, hidden: bool) {
                 }
             }
             let mut msg: MSG = zeroed();
-            if GetMessageW(&mut msg, null_mut(), 0, 0) <= 0 {
+            // Drain motion without repainting or cloning the preset for each mouse report.
+            let mut mouse_change = false;
+            loop {
+                if GetMessageW(&mut msg, null_mut(), 0, 0) <= 0 {
+                    app.quit = true;
+                    break;
+                }
+                if msg.hwnd != h || !matches!(msg.message, WM_INPUT | WM_INPUT_DEVICE_CHANGE) {
+                    break;
+                }
+                let next = if msg.message == WM_INPUT {
+                    raw_mouse(msg.lParam, buttons)
+                } else {
+                    0
+                };
+                DefWindowProcW(h, msg.message, msg.wParam, msg.lParam);
+                if next != buttons {
+                    buttons = next;
+                    mouse_change = true;
+                    break;
+                }
+            }
+            if app.quit {
                 break;
+            }
+            if mouse_change {
+                if polling && GetForegroundWindow() != h {
+                    let before = (app.pressed_bindings(), app.c.Visible);
+                    if let Some(name) = app.poll_bindings(true, None, buttons) {
+                        selected = Some(name);
+                        redraw = true;
+                    }
+                    redraw |= before != (app.pressed_bindings(), app.c.Visible);
+                }
+                continue;
             }
             let (id, v, l) = (msg.message, msg.wParam, msg.lParam);
             if msg.hwnd == h {
@@ -893,7 +993,9 @@ pub fn start(auto: bool, hidden: bool) {
                 if v == 5 {
                     let external = GetForegroundWindow() != h || in_tray || IsIconic(h) != 0;
                     let before = (app.pressed_bindings(), app.c.Visible);
-                    if let Some(name) = app.poll_bindings(external, None) {
+                    if let Some(name) =
+                        app.poll_bindings(external, None, if external { buttons } else { 0 })
+                    {
                         selected = Some(name);
                         redraw = true;
                     }
@@ -1024,7 +1126,7 @@ pub fn start(auto: bool, hidden: bool) {
                 }
                 // Process clicks in Mira immediately, even when both edges fall between timer ticks.
                 if polling && matches!(id, WM_RBUTTONDOWN | WM_RBUTTONUP) {
-                    if let Some(name) = app.poll_bindings(false, Some(id == WM_RBUTTONDOWN)) {
+                    if let Some(name) = app.poll_bindings(false, Some(id == WM_RBUTTONDOWN), 0) {
                         selected = Some(name);
                     }
                 }

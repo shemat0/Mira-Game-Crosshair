@@ -1,4 +1,4 @@
-# Crosshair Mira 0.3.0-beta.36
+# Crosshair Mira 0.3.0-beta.37
 
 **English** · [Русский](README.ru.md)
 
@@ -17,7 +17,9 @@ Launch the editor and select **Settings → Connect widget**. The optional widge
 
 Open **Win + G → Widgets → Crosshair Mira**. Use the arrows to switch saved presets. Choose Center, pin the widget and dismiss Game Bar. Keep the editor running. The widget shows centered crosshairs on the primary display. Offsets, other monitors and oversized images use the desktop overlay. The widget has no Start menu shortcut and stays available to Portable after MSI removal. To remove the widget, run `Get-AppxPackage CrosshairMira.GameBar | Remove-AppxPackage` in PowerShell.
 
-Update the widget via **Settings → Connect widget** after installing Beta 36. Keyboard, mouse and controller bindings use the same settings for the pinned widget and desktop overlay. Keep Mira running, including in the tray.
+For an aim-only crosshair, choose **Hotkeys → Aim → Only while held** and bind RMB. Leave visibility on. Pin the widget, enable click-through in Game Bar, then dismiss Win + G. Mira reads mouse button events via Windows Raw Input while mouse actions are bound.
+
+Update the widget via **Settings → Connect widget** after installing Beta 37. Keyboard, mouse and controller bindings use the same settings for the pinned widget and desktop overlay. Keep Mira running, including in the tray.
 
 ## Controls
 
@@ -28,7 +30,6 @@ Press **Ctrl + Alt + H** to hide or show the crosshair. Open **Settings → Hotk
 **Aim, Fire and Reload** default to right mouse, left mouse and R. Their actions start disabled. Press to toggle visibility or select a preset. Hold to hide, show or temporarily display a preset. The most recent hold wins. Release it to restore the previous state. **Quick access → New** adds a preset binding. Click the key field and press a key, a modified key or a mouse button. Backspace clears the binding and Esc cancels. Choose an XInput gamepad button or trigger in the last column.
 
 Gameplay bindings work outside Mira, including in the tray and other desktop applications. You can also test right, middle and side mouse buttons inside Mira. The layer editor reserves right-click for its canvas. They do not consume the game's input. The global shortcut accepts Ctrl, Alt or Shift combinations or F1–F24. Bindings are local to this PC in `hotkeys.xml`. Re-select presets after renaming them.
-
 
 ## App settings
 
@@ -107,7 +108,6 @@ The importer supports #RRGGBB and #RRGGBBAA colors on lines, dots and outlines. 
 
 Catalog availability depends on the services and the public page formats. Some items may be unsupported. Mira does not upload your local presets.
 
-
 ### Import from Crosshair X
 
 Open **Presets** → **Import MIRA / ZIP / JSON** and select a mod.io ZIP, JSON or image (PNG, APNG, WebP, JPEG, BMP, GIF). Mira saves each supported preset under a unique name and applies the first. Save your current work before importing.
@@ -137,5 +137,5 @@ To regenerate the bundled widget, run `.\gamebar\build.ps1` with MSVC x64 and Wi
 
 ### SHA-256
 
-- Crosshair Mira.exe  `56ec31b1717097e76c93034ee9e676414c7f6d9efcf0fe43e67117602638822e`
-- CrosshairMira-Setup.msi  `efa49f5612f171512afd636b77f88d42a8bd50e9011b96ef7840958c54ff1c3c`
+- Crosshair Mira.exe  `9b647d24f50fcbe373d3472ab31c3b6ba55bb059ccfc9c801644d111de7e619c`
+- CrosshairMira-Setup.msi  `64dc223d6084ea606a360ac8b64c655516321fc0d3e91bffe54c18c01f627130`
