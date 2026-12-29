@@ -811,7 +811,7 @@ pub fn start(auto: bool, hidden: bool) {
                     } else {
                         None
                     };
-                    let output = app.held.as_ref().unwrap_or(&app.c);
+                    let output = app.overlay_config();
                     let available = !moving
                         && m.primary
                         && output.X == 0

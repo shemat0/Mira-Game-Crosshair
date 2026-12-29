@@ -72,6 +72,7 @@ struct MiraApp : ApplicationT<MiraApp> {
         try {if(widget) co_await widget.CenterWindowAsync();} catch(hresult_error const&){}
     }
     void show(XboxGameBarWidgetActivatedEventArgs const& args){
+        initialized=false;revision=0;side=0;
         auto window=Window::Current();
         Frame frame;
         window.Content(frame);
@@ -112,7 +113,7 @@ struct MiraApp : ApplicationT<MiraApp> {
         center=button(4,107);
         controls.Children().Append(hint);
         if(timer)timer.Stop();
-        timer=DispatcherTimer();timer.Interval(160ms);
+        timer=DispatcherTimer();timer.Interval(16ms);
         timer.Tick([this](auto&&,auto&&){tick();});
         timer.Start();
         window.Activate();
@@ -127,14 +128,17 @@ struct MiraApp : ApplicationT<MiraApp> {
             controls.Visibility(pinned?Visibility::Collapsed:Visibility::Visible);
             if(pinned)root.Background(nullptr);else root.Background(brush(16,18,22));
             }
+            auto beat=io.open()?static_cast<DWORD>(io.get(0)):0;
             auto now=static_cast<DWORD>(GetTickCount64());
-            ready=io.open() && io.get(0)!=0 && now-static_cast<DWORD>(io.get(0))<1800;
+            ready=beat && now-beat<1800;
             if(ready){
                 auto seq=io.get(3);
                 if(seq && !(seq&1) && seq!=revision){
                     auto n=io.get(4);
                     if(n<0||n>1024)return;
                     auto flags=io.get(5);
+                    // Transient hold actions use the same visibility bit as the desktop.
+                    if(!(flags&1))n=0;
                     std::wstring name(reinterpret_cast<wchar_t*>(io.p+8),80);
                     name.resize(wcsnlen(name.c_str(),80));
                     Imaging::WriteableBitmap bitmap{nullptr};
@@ -144,13 +148,14 @@ struct MiraApp : ApplicationT<MiraApp> {
                         bitmap.Invalidate();
                     }
                     if(seq!=io.get(3))return;
-                    image.Source(bitmap);
+                    if(n)image.Source(bitmap);
+                    else image.Visibility(Visibility::Collapsed);
                     side=n;english=(flags&2)!=0;
                     title.Text(name.empty()?(english?L"Custom crosshair":L"Свой прицел"):name.c_str());
                     toggle.Content(box_value(hstring((flags&1)?(english?L"Hide":L"Скрыть"):(english?L"Show":L"Показать"))));
                     revision=seq;
                 }
-            }else{
+            }else if(!initialized || revision){
                 title.Text(L"Запустите Mira  /  Start Mira");
                 toggle.Content(box_value(L"—"));revision=0;side=0;
             }

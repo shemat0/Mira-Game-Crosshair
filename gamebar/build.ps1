@@ -44,7 +44,8 @@ try{
  $manifest=(Get-Content "$PSScriptRoot\AppxManifest.xml" -Raw).Replace('<!-- SDK proxies -->',$proxy).Replace('<!-- SDK classes -->',$classes)
  [IO.File]::WriteAllText("$pkg\AppxManifest.xml",$manifest)
  Add-Type -AssemblyName System.Drawing
- $icon=[Drawing.Icon]::new("$root\mira.ico",128,128)
+ $sourceIcon=[Drawing.Icon]::new("$root\mira.ico",128,128)
+ $icon=[Drawing.Icon]::FromHandle($sourceIcon.Handle)
  foreach($asset in @('Icon,44,44','Tile,150,150','Splash,620,300','Store,50,50','icon.scale-100,44,44')){
   $name,$w,$h=$asset.Split(',')
   $b=[Drawing.Bitmap]::new([int]$w,[int]$h)
@@ -55,6 +56,7 @@ try{
   $g.Dispose();$b.Dispose()
  }
  $icon.Dispose()
+ $sourceIcon.Dispose()
  & "$bin\makeappx.exe" pack /o /d package /p MiraWidget.msix | Select-Object -Last 6
  if($LASTEXITCODE){throw 'Package validation failed'}
  Compress-Archive -Path "$pkg\*" -DestinationPath "$PSScriptRoot\widget.zip" -Force

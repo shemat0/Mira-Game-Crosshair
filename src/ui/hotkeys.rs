@@ -202,6 +202,9 @@ impl App {
     pub fn recording_input(&self) -> bool {
         self.capture && self.keys.record.is_some()
     }
+    pub fn overlay_config(&self) -> &Config {
+        self.held.as_ref().unwrap_or(&self.c)
+    }
     pub fn needs_inputs(&self) -> bool {
         let s = &self.keys.settings;
         self.keys.wait_release != 0
@@ -828,6 +831,40 @@ mod tests {
         assert!(a.held.as_ref().unwrap().Visible);
         a.input_state(true, 0, 0, |_| false);
         assert!(a.held.is_none() && !a.c.Visible);
+        // Game Bar must receive transient frames even with global toggle disabled.
+        a.keys.settings.enabled = false;
+        assert!(a.needs_inputs());
+        let path = dir.join("widget.bin");
+        std::fs::File::create_new(&path)
+            .unwrap()
+            .set_len(256 + 1024 * 1024 * 4)
+            .unwrap();
+        let bar = crate::gamebar::Bridge::open(&path).unwrap();
+        let mut rev = 0;
+        for (key, pad, visible) in [
+            (0, 0, false),
+            (2, 0, true),
+            (0, 0, false),
+            (1, 0, true),
+            (0, 0, false),
+            (82, 0, true),
+            (0, 0, true),
+            (82, 0, false),
+            (0, 4096, true),
+        ] {
+            a.input_state(true, 0, pad, |k| k == key);
+            let output = a.overlay_config();
+            let pix = output
+                .Visible
+                .then(|| crate::render::render(output, None, 1.));
+            bar.publish(output, "", pix.as_ref());
+            let (next, side, flag) = bar.frame_state();
+            assert!(next > rev && next % 2 == 0);
+            rev = next;
+            assert_eq!(flag, visible);
+            assert_eq!(side > 0, visible);
+        }
+        drop(bar);
         drop(a);
         std::fs::remove_dir_all(dir).unwrap();
     }

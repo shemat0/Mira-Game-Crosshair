@@ -77,6 +77,14 @@ impl Bridge {
         // MapViewOfFile returns a page-aligned view retained until Drop.
         unsafe { &*self.view.Value.cast::<AtomicU32>().add(n) }
     }
+    #[cfg(test)]
+    pub(crate) fn frame_state(&self) -> (u32, u32, bool) {
+        (
+            self.word(3).load(SeqCst),
+            self.word(4).load(SeqCst),
+            self.word(5).load(SeqCst) & 1 != 0,
+        )
+    }
     pub fn tick(&self) -> (bool, u32) {
         let now = unsafe { GetTickCount64() } as u32;
         self.word(0).store(now, SeqCst);
@@ -88,7 +96,7 @@ impl Bridge {
         // A single writer publishes odd/even revisions. The reader retries torn frames.
         let rev = self.word(3).load(SeqCst).wrapping_add(2).max(2) & !1;
         self.word(3).store(rev - 1, SeqCst);
-        let frame = image.filter(|p| p.width() == p.height() && p.width() <= 1024);
+        let frame = image.filter(|p| c.Visible && p.width() == p.height() && p.width() <= 1024);
         self.word(4).store(frame.map_or(0, |p| p.width()), SeqCst);
         self.word(5)
             .store(c.Visible as u32 | ((c.English as u32) << 1), SeqCst);
@@ -154,7 +162,7 @@ pub fn install() -> bool {
     fn register() -> std::io::Result<bool> {
         let dir = crate::model::data_dir().join("GameBar");
         fs::create_dir_all(&dir)?;
-        let dest = dir.join(format!("widget-0.3.0.5-{}", unsafe { GetTickCount64() }));
+        let dest = dir.join(format!("widget-0.3.0.6-{}", unsafe { GetTickCount64() }));
         {
             fs::create_dir(&dest)?;
             let bytes = include_bytes!("../gamebar/widget.zip");
@@ -167,7 +175,7 @@ pub fn install() -> bool {
         let status=Command::new(powershell).creation_flags(0x08000000)
           .env("MIRA_WIDGET_MANIFEST",dest.join("AppxManifest.xml"))
           .args(["-NoProfile","-NonInteractive","-Command",
-             "$ErrorActionPreference='Stop'; $p=Get-AppxPackage CrosshairMira.GameBar; if(!$p -or [version]$p.Version -lt [version]'0.3.0.5'){ Add-AppxPackage -Register $env:MIRA_WIDGET_MANIFEST }else{exit 20}"])
+             "$ErrorActionPreference='Stop'; $p=Get-AppxPackage CrosshairMira.GameBar; if(!$p -or [version]$p.Version -lt [version]'0.3.0.6'){ Add-AppxPackage -Register $env:MIRA_WIDGET_MANIFEST }else{exit 20}"])
           .status()?;
         if status.code() == Some(20) {
             // This staging directory was created above and never registered.

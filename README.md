@@ -1,4 +1,4 @@
-# Crosshair Mira 0.3.0-beta.35
+# Crosshair Mira 0.3.0-beta.36
 
 **English** · [Русский](README.ru.md)
 
@@ -16,6 +16,8 @@ Crosshair Mira is a customizable, click-through crosshair overlay for Windows x6
 Launch the editor and select **Settings → Connect widget**. The optional widget registers separately. This build requires Xbox Game Bar, Microsoft VCLibs 14 x64 and Windows developer package registration. Mira leaves Windows security settings unchanged.
 
 Open **Win + G → Widgets → Crosshair Mira**. Use the arrows to switch saved presets. Choose Center, pin the widget and dismiss Game Bar. Keep the editor running. The widget shows centered crosshairs on the primary display. Offsets, other monitors and oversized images use the desktop overlay. The widget has no Start menu shortcut and stays available to Portable after MSI removal. To remove the widget, run `Get-AppxPackage CrosshairMira.GameBar | Remove-AppxPackage` in PowerShell.
+
+Update the widget via **Settings → Connect widget** after installing Beta 36. Keyboard, mouse and controller bindings use the same settings for the pinned widget and desktop overlay. Keep Mira running, including in the tray.
 
 ## Controls
 
@@ -135,5 +137,5 @@ To regenerate the bundled widget, run `.\gamebar\build.ps1` with MSVC x64 and Wi
 
 ### SHA-256
 
-- Crosshair Mira.exe  `edb13932af819d02c37289988d5c152988ed8d7f501ddafc6a15dd5c8b8f5b87`
-- CrosshairMira-Setup.msi  `22d0d84069107a3f2cc8f0d1aa82b474949e3cd91f3ce84b277823aa65d5e6c8`
+- Crosshair Mira.exe  `56ec31b1717097e76c93034ee9e676414c7f6d9efcf0fe43e67117602638822e`
+- CrosshairMira-Setup.msi  `efa49f5612f171512afd636b77f88d42a8bd50e9011b96ef7840958c54ff1c3c`
