@@ -473,6 +473,16 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
             PostMessageW(h, WM_APP, 0, 0);
             0
         }
+        // The passive overlay shares the editor's window class. Never set its cursor.
+        WM_NCHITTEST | WM_SETCURSOR
+            if GetWindowLongW(h, GWL_EXSTYLE) as u32 & WS_EX_TRANSPARENT != 0 =>
+        {
+            if msg == WM_NCHITTEST {
+                HTTRANSPARENT as isize
+            } else {
+                1
+            }
+        }
         WM_SETCURSOR if l & 65535 == 1 => {
             SetCursor(LoadCursorW(null_mut(), IDC_ARROW));
             1
@@ -1105,6 +1115,11 @@ pub fn start(auto: bool, hidden: bool) {
                     SetTimer(h, 3, if bridge.is_some() { 150 } else { 1500 }, None);
                     if let Some(bar) = &bridge {
                         let (active, cmd) = bar.tick();
+                        let through = bar.pinned_click_through();
+                        if app.pinned_click_through != through {
+                            app.pinned_click_through = through;
+                            redraw = true;
+                        }
                         if pinned != active {
                             pinned = active;
                             if active {

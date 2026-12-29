@@ -1,4 +1,4 @@
-# Crosshair Mira 0.3.0-beta.38
+# Crosshair Mira 0.3.0-beta.39
 
 **English** · [Русский](README.ru.md)
 
@@ -19,7 +19,7 @@ Open **Win + G → Widgets → Crosshair Mira**. Use the arrows to switch saved 
 
 For an aim-only crosshair, choose **Hotkeys → Aim → Only while held** and bind RMB. Leave visibility on. Pin the widget, enable click-through in Game Bar, then dismiss Win + G. Mira reads mouse button events via Windows Raw Input while mouse actions are bound.
 
-Update the widget via **Settings → Connect widget** after installing Beta 38. Keyboard, mouse and controller bindings use the same settings for the pinned widget and desktop overlay. Keep Mira running, including in the tray. Mira keeps the desktop overlay active until the pinned widget confirms a non-empty image for the current hold. Switching windows clears stale mouse input.
+Beta 39 shows the pinned widget’s click-through status in Settings. If the cursor appears over the game, enable click-through in Game Bar. The widget is unchanged from Beta 38. Keyboard, mouse and controller bindings use the same settings for the pinned widget and desktop overlay. Keep Mira running, including in the tray. Mira keeps the desktop overlay active until the pinned widget confirms a non-empty image for the current hold. Switching windows clears stale mouse input.
 
 ## Controls
 
@@ -137,5 +137,5 @@ To regenerate the bundled widget, run `.\gamebar\build.ps1` with MSVC x64 and Wi
 
 ### SHA-256
 
-- Crosshair Mira.exe  `36d94542cb614939565f2ae796708f543a670a6241d9b079d81cc6b9011ebe7b`
-- CrosshairMira-Setup.msi  `993de6cb9a041e1f28117f278914519c451f5ec18e730d2954da2a4981691971`
+- Crosshair Mira.exe  `a217201584466e63916398a36bb23ebd32b8ae9672e2c2c83b13a0390e3d1c2a`
+- CrosshairMira-Setup.msi  `38acfa32f38307fe919d9074962334010434c6b6afe8c48a955a46041bf97e57`

@@ -101,6 +101,12 @@ impl Bridge {
             && beat != 0
             && now.wrapping_sub(beat) < 300
     }
+    pub fn pinned_click_through(&self) -> Option<bool> {
+        let now = unsafe { GetTickCount64() } as u32;
+        let stamp = self.word(49).load(SeqCst);
+        let state = self.word(50).load(SeqCst);
+        (stamp != 0 && now.wrapping_sub(stamp) < 1800 && state & 1 != 0).then_some(state & 32 != 0)
+    }
     pub fn tick(&self) -> (bool, u32) {
         let now = unsafe { GetTickCount64() } as u32;
         self.word(0).store(now, SeqCst);
@@ -186,6 +192,17 @@ mod tests {
             SeqCst,
         );
         assert!(!b.tick().0);
+        assert_eq!(b.pinned_click_through(), None);
+        b.word(49).store(unsafe { GetTickCount64() } as u32, SeqCst);
+        b.word(50).store(15, SeqCst);
+        assert_eq!(b.pinned_click_through(), Some(false));
+        b.word(50).store(47, SeqCst);
+        assert_eq!(b.pinned_click_through(), Some(true));
+        b.word(49).store(
+            (unsafe { GetTickCount64() } as u32).wrapping_sub(2500),
+            SeqCst,
+        );
+        assert_eq!(b.pinned_click_through(), None);
         drop(b);
         std::fs::remove_file(p).unwrap();
     }

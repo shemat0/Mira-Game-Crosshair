@@ -153,6 +153,7 @@ pub struct App {
     pub quit: bool,
     pub window: chrome::WindowState,
     pub capture: bool,
+    pub pinned_click_through: Option<bool>,
     keys: hotkeys::Keys,
     pub held: Option<Config>,
     pub moving: bool,
@@ -224,6 +225,7 @@ impl App {
             quit: false,
             window: Default::default(),
             capture: false,
+            pinned_click_through: None,
             moving: false,
             screens: win::screens(),
             hot: 0,
@@ -682,13 +684,17 @@ impl App {
             ui,
             74.,
             673.,
-            l(
-                self.c.English,
-                "Win + G  ·  Виджеты → Crosshair Mira  ·  Закрепите для показа в игре",
-                "Win + G  ·  Widgets → Crosshair Mira  ·  Pin to show in game",
-            ),
+            match self.pinned_click_through {
+                Some(false)=>l(self.c.English,"Мышь может попадать на виджет. Включите сквозные щелчки в Win + G.","The widget can receive mouse clicks. Enable click-through in Win + G."),
+                Some(true)=>l(self.c.English,"Виджет закреплён  ·  Сквозные щелчки включены","Widget pinned  ·  Click-through enabled"),
+                None=>l(self.c.English,"Win + G  ·  Виджеты → Crosshair Mira  ·  Закрепите для показа в игре","Win + G  ·  Widgets → Crosshair Mira  ·  Pin to show in game"),
+            },
             14.,
-            MUTED,
+            match self.pinned_click_through {
+                Some(false)=>Color32::from_rgb(255,195,104),
+                Some(true)=>MINT,
+                None=>MUTED,
+            },
         );
         let en = self.c.English;
         let tr = |a, b| l(en, a, b);
