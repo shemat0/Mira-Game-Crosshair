@@ -66,7 +66,7 @@ impl Bridge {
                 return None;
             }
             let channel = Self { view };
-            for n in 0..3 {
+            for n in [0, 1, 2, 6, 7, 48] {
                 channel.word(n).store(0, SeqCst);
             }
             Some(channel)
@@ -85,18 +85,39 @@ impl Bridge {
             self.word(5).load(SeqCst) & 1 != 0,
         )
     }
+    // A heartbeat alone can describe a pinned but empty widget. Require the
+    // widget to acknowledge a non-empty image from this continuous visible run.
+    pub fn presenting(&self) -> bool {
+        let beat = self.word(1).load(SeqCst);
+        let run = self.word(48).load(SeqCst);
+        let ack = self.word(7).load(SeqCst);
+        let revision = self.word(3).load(SeqCst);
+        let now = unsafe { GetTickCount64() } as u32;
+        run != 0
+            && self.word(6).load(SeqCst) == run
+            && ack != 0
+            && ack % 2 == 0
+            && ack.wrapping_sub(run) <= revision.wrapping_sub(run)
+            && beat != 0
+            && now.wrapping_sub(beat) < 300
+    }
     pub fn tick(&self) -> (bool, u32) {
         let now = unsafe { GetTickCount64() } as u32;
         self.word(0).store(now, SeqCst);
-        let beat = self.word(1).load(SeqCst);
+
         let cmd = self.word(2).swap(0, SeqCst);
-        (beat != 0 && now.wrapping_sub(beat) < 900, cmd)
+        (self.presenting(), cmd)
     }
     pub fn publish(&self, c: &Config, name: &str, image: Option<&tiny_skia::Pixmap>) {
         // A single writer publishes odd/even revisions. The reader retries torn frames.
         let rev = self.word(3).load(SeqCst).wrapping_add(2).max(2) & !1;
         self.word(3).store(rev - 1, SeqCst);
         let frame = image.filter(|p| c.Visible && p.width() == p.height() && p.width() <= 1024);
+        if frame.is_none() {
+            self.word(48).store(0, SeqCst);
+        } else if self.word(48).load(SeqCst) == 0 {
+            self.word(48).store(rev, SeqCst);
+        }
         self.word(4).store(frame.map_or(0, |p| p.width()), SeqCst);
         self.word(5)
             .store(c.Visible as u32 | ((c.English as u32) << 1), SeqCst);
@@ -145,7 +166,21 @@ mod tests {
         b.word(2).store(3, SeqCst);
         assert_eq!(b.tick(), (false, 3));
         b.word(1).store(unsafe { GetTickCount64() } as u32, SeqCst);
+        assert!(!b.presenting());
+        let seq = b.frame_state().0;
+        b.word(6).store(seq, SeqCst);
+        b.word(7).store(seq, SeqCst);
         assert_eq!(b.tick(), (true, 0));
+        b.publish(&c, "", Some(&img));
+        assert!(b.presenting());
+        b.publish(&c, "", None);
+        assert!(!b.presenting());
+        b.publish(&c, "", Some(&img));
+        assert!(!b.presenting());
+        let seq = b.frame_state().0;
+        b.word(6).store(seq, SeqCst);
+        b.word(7).store(seq, SeqCst);
+        assert!(b.presenting());
         b.word(1).store(
             (unsafe { GetTickCount64() } as u32).wrapping_sub(2000),
             SeqCst,
@@ -162,7 +197,7 @@ pub fn install() -> bool {
     fn register() -> std::io::Result<bool> {
         let dir = crate::model::data_dir().join("GameBar");
         fs::create_dir_all(&dir)?;
-        let dest = dir.join(format!("widget-0.3.0.7-{}", unsafe { GetTickCount64() }));
+        let dest = dir.join(format!("widget-0.3.0.9-{}", unsafe { GetTickCount64() }));
         {
             fs::create_dir(&dest)?;
             let bytes = include_bytes!("../gamebar/widget.zip");
@@ -175,7 +210,7 @@ pub fn install() -> bool {
         let status=Command::new(powershell).creation_flags(0x08000000)
           .env("MIRA_WIDGET_MANIFEST",dest.join("AppxManifest.xml"))
           .args(["-NoProfile","-NonInteractive","-Command",
-             "$ErrorActionPreference='Stop'; $p=Get-AppxPackage CrosshairMira.GameBar; if(!$p -or [version]$p.Version -lt [version]'0.3.0.7'){ Add-AppxPackage -Register $env:MIRA_WIDGET_MANIFEST }else{exit 20}"])
+             "$ErrorActionPreference='Stop'; $p=Get-AppxPackage CrosshairMira.GameBar; if(!$p -or [version]$p.Version -lt [version]'0.3.0.9'){ Add-AppxPackage -Register $env:MIRA_WIDGET_MANIFEST }else{exit 20}"])
           .status()?;
         if status.code() == Some(20) {
             // This staging directory was created above and never registered.
@@ -184,5 +219,25 @@ pub fn install() -> bool {
         }
         Ok(status.success())
     }
-    register().unwrap_or(false)
+    if !register().unwrap_or(false) {
+        return false;
+    }
+    // Registering the package stops the previous instance. Activate the widget
+    // through Game Bar instead of launching its standalone application window.
+    let url: Vec<u16> =
+        "ms-gamebar:activate/CrosshairMira.GameBar_e3yegcv8qzzhg_Mira_MiraCrosshair"
+            .encode_utf16()
+            .chain([0])
+            .collect();
+    unsafe {
+        windows_sys::Win32::UI::Shell::ShellExecuteW(
+            std::ptr::null_mut(),
+            null(),
+            url.as_ptr(),
+            null(),
+            null(),
+            1,
+        );
+    }
+    true
 }

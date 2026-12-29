@@ -57,6 +57,24 @@ struct MiraApp : ApplicationT<MiraApp> {
     Image image{nullptr};
     Channel io;
     LONG revision{};
+    LONG generation{};
+    void acknowledge(bool shown,DWORD now){
+        if(!io.p || !widget)return;
+        // A pinned shell is not evidence that the crosshair has a drawable surface.
+        bool drawn=shown && image.ActualWidth()>0 && image.ActualHeight()>0 &&
+            image.Source() && image.Opacity()>0 && image.Visibility()==Visibility::Visible;
+        // Local diagnostics for distinguishing activation, XAML layout and input failures.
+        io.set(49,now);
+        io.set(50,(widget.Pinned()?1:0)|(widget.Visible()?2:0)|(previousPinned?4:0)|
+                   (ready?8:0)|(drawn?16:0)|(previousThrough?32:0));
+        io.set(51,revision);
+        io.set(52,static_cast<LONG>(image.ActualWidth()));
+        io.set(53,static_cast<LONG>(previousOpacity*100));
+        io.set(54,0);
+        io.set(6,drawn?generation:0);
+        io.set(7,drawn?revision:0);
+        io.set(1,drawn?now:0);
+    }
     bool ready=false, english=false;
     int side=0;
     bool previousActive=false,previousPinned=false, previousThrough=false, initialized=false;
@@ -139,6 +157,7 @@ struct MiraApp : ApplicationT<MiraApp> {
                     auto n=io.get(4);
                     if(n<0||n>1024)return;
                     auto flags=io.get(5);
+                    auto run=io.get(48);
                     // Transient hold actions use the same visibility bit as the desktop.
                     if(!(flags&1))n=0;
                     std::wstring name(reinterpret_cast<wchar_t*>(io.p+8),80);
@@ -151,7 +170,8 @@ struct MiraApp : ApplicationT<MiraApp> {
                     }
                     if(seq!=io.get(3))return;
                     if(n)image.Source(bitmap);
-                    else image.Visibility(Visibility::Collapsed);
+                    else image.Opacity(0.);
+                    generation=run;
                     side=n;english=(flags&2)!=0;
                     title.Text(name.empty()?(english?L"Custom crosshair":L"Свой прицел"):name.c_str());
                     toggle.Content(box_value(hstring((flags&1)?(english?L"Hide":L"Скрыть"):(english?L"Show":L"Показать"))));
@@ -165,14 +185,18 @@ struct MiraApp : ApplicationT<MiraApp> {
             double extent=side/scale;
             bool fits=extent<=root.ActualHeight() && extent<=root.ActualWidth();
             bool active=pinned && widget.Visible() && ready && fits && revision;
-            if(io.p && widget)io.set(1,active?now:0);
+
             auto opacity=pinned?widget.RequestedOpacity():1.;
-            if(initialized&&previousActive==active&&previousThrough==through&&previousPinned==pinned&&lastRevision==revision&&previousScale==scale&&previousOpacity==opacity&&fits)return;
+            bool shown=active && side>0 && opacity>0;
+            if(initialized&&previousActive==active&&previousThrough==through&&previousPinned==pinned&&lastRevision==revision&&previousScale==scale&&previousOpacity==opacity&&fits){acknowledge(shown,now);return;}
             initialized=true;previousActive=active;previousThrough=through;previousPinned=pinned;lastRevision=revision;previousScale=scale;previousOpacity=opacity;
-            image.Visibility(ready&&side&&(!pinned||active)?Visibility::Visible:Visibility::Collapsed);
-            image.Width(pinned?extent:std::min(54.,extent*4.));image.Height(image.Width());
-            image.Opacity(opacity);
+            // Keep the visual in the layout during holds, even on fully transparent frames.
+            if(side){
+                image.Width(pinned?extent:std::min(54.,extent*4.));image.Height(image.Width());
+            }
+            image.Opacity(ready && side && (!pinned || active)?opacity:0.);
             TranslateTransform shift;shift.Y(pinned?0:-26);image.RenderTransform(shift);
+            acknowledge(shown,now);
             for(auto b:{prev,next,toggle})b.IsEnabled(ready);
             center.IsEnabled(widget!=nullptr);
             center.Content(box_value(hstring(english?L"Center":L"В центр")));
@@ -180,7 +204,7 @@ struct MiraApp : ApplicationT<MiraApp> {
               !through?(english?L"Win + G: enable click-through":L"Win + G: включите сквозные щелчки"):
               !fits?(english?L"Large preset uses desktop overlay":L"Большой прицел показан через Mira"):
               english?L"‹ ›  Presets   ·   Pin to show in game":L"‹ ›  Пресеты   ·   Закрепите для игры");
-        }catch(...){ if(io.p && widget)io.set(1,0); }
+        }catch(...){ if(io.p && widget){io.set(1,0);io.set(54,to_hresult().value);} }
     }
 };
 }

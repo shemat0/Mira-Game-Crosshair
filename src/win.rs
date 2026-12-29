@@ -47,6 +47,48 @@ fn mouse_edges(mut buttons: u8, flags: u16) -> u8 {
     }
     buttons
 }
+// Raw reports can miss an up edge across Alt+Tab. Keep raw-only input for
+// games where the async state never goes down, but never carry it to another window.
+#[derive(Default)]
+struct MouseHold {
+    owner: usize,
+    confirmed: u8,
+}
+impl MouseHold {
+    fn reconcile(&mut self, foreground: usize, buttons: u8, down: impl Fn(i32) -> bool) -> u8 {
+        if self.owner != foreground {
+            self.owner = foreground;
+            self.confirmed = 0;
+            return 0;
+        }
+        let mut current = buttons;
+        self.confirmed &= buttons;
+        for key in [1, 2, 4, 5, 6] {
+            let bit = 1 << key;
+            if buttons & bit == 0 {
+                continue;
+            }
+            if down(key) {
+                self.confirmed |= bit;
+            } else if self.confirmed & bit != 0 {
+                current &= !bit;
+            }
+        }
+        self.confirmed &= current;
+        current
+    }
+}
+#[test]
+fn release_after_alt_tab_and_missing_raw_up() {
+    let mut m = MouseHold::default();
+    let mut b = m.reconcile(5, 0, |_| false);
+    b = mouse_edges(b, 4);
+    assert_eq!(m.reconcile(5, b, |_| false), 4);
+    assert_eq!(m.reconcile(6, b, |_| true), 0);
+    assert_eq!(m.reconcile(6, 0, |_| false), 0);
+    assert_eq!(m.reconcile(6, 6, |_| true), 6);
+    assert_eq!(m.reconcile(6, 6, |k| k == 1), 2);
+}
 unsafe fn raw_mouse(l: LPARAM, buttons: u8) -> u8 {
     let mut packet: raw::RAWINPUT = zeroed();
     let mut len = size_of::<raw::RAWINPUT>() as u32;
@@ -585,6 +627,7 @@ pub fn start(auto: bool, hidden: bool) {
         let mut polling = false;
         let mut mouse_requested = false;
         let mut buttons = 0u8;
+        let mut mouse_hold = MouseHold::default();
         let mut waiting = false;
         let mut frame_changed = false;
         let mut gif_revision = 0;
@@ -796,6 +839,10 @@ pub fn start(auto: bool, hidden: bool) {
                     watch_mouse(h, watch); // Async polling remains available if registration fails.
                     mouse_requested = watch;
                     buttons = 0;
+                    mouse_hold = MouseHold {
+                        owner: GetForegroundWindow() as usize,
+                        confirmed: 0,
+                    };
                 }
                 let need = app.needs_inputs();
                 if need != polling {
@@ -891,6 +938,10 @@ pub fn start(auto: bool, hidden: bool) {
                             &label,
                             if available { pix.as_ref() } else { None },
                         );
+                        pinned = bar.presenting();
+                        if available && !pinned && changed {
+                            SetTimer(h, 3, 32, None);
+                        }
                     }
                     if let Some(pix) = pix.filter(|_| !available || !pinned) {
                         overlay(ov, output, m, &pix, moving);
@@ -932,7 +983,15 @@ pub fn start(auto: bool, hidden: bool) {
                 };
                 DefWindowProcW(h, msg.message, msg.wParam, msg.lParam);
                 if next != buttons {
-                    buttons = next;
+                    let foreground = GetForegroundWindow() as usize;
+                    if mouse_hold.owner != foreground {
+                        mouse_hold.owner = foreground;
+                        mouse_hold.confirmed = 0;
+                        buttons = next & !buttons;
+                    } else {
+                        buttons = next;
+                        mouse_hold.confirmed &= buttons;
+                    }
                     mouse_change = true;
                     break;
                 }
@@ -991,7 +1050,10 @@ pub fn start(auto: bool, hidden: bool) {
             }
             if id == WM_TIMER && msg.hwnd == h {
                 if v == 5 {
-                    let external = GetForegroundWindow() != h || in_tray || IsIconic(h) != 0;
+                    let fg = GetForegroundWindow();
+                    buttons =
+                        mouse_hold.reconcile(fg as usize, buttons, |key| GetAsyncKeyState(key) < 0);
+                    let external = fg != h || in_tray || IsIconic(h) != 0;
                     let before = (app.pressed_bindings(), app.c.Visible);
                     if let Some(name) =
                         app.poll_bindings(external, None, if external { buttons } else { 0 })
@@ -1045,7 +1107,11 @@ pub fn start(auto: bool, hidden: bool) {
                         let (active, cmd) = bar.tick();
                         if pinned != active {
                             pinned = active;
-                            last = None;
+                            if active {
+                                ShowWindow(ov, SW_HIDE);
+                            } else {
+                                last = None;
+                            }
                         }
                         if matches!(cmd, 1..=3) {
                             selected = app.widget_command(cmd);

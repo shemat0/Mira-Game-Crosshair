@@ -2,7 +2,7 @@
 <Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
  xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3" IgnorableNamespaces="uap uap3">
- <Identity Name="CrosshairMira.GameBar" Publisher="CN=Crosshair Mira" Version="0.3.0.7" ProcessorArchitecture="x64"/>
+ <Identity Name="CrosshairMira.GameBar" Publisher="CN=Crosshair Mira" Version="0.3.0.9" ProcessorArchitecture="x64"/>
  <Properties>
   <DisplayName>Crosshair Mira</DisplayName>
   <PublisherDisplayName>Crosshair Mira</PublisherDisplayName>
