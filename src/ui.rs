@@ -516,15 +516,16 @@ impl App {
                 Stroke::NONE,
             ));
         }
+        let visible = self.held.as_ref().unwrap_or(&self.c).Visible;
         if btn(
             ui,
             rect(808. + extra, 82., 182., 38.),
-            if self.c.Visible {
+            if visible {
                 tr("●   Прицел включён", "●   Crosshair on")
             } else {
                 tr("○   Прицел выключен", "○   Crosshair off")
             },
-            self.c.Visible,
+            visible,
         ) {
             self.c.Visible = !self.c.Visible
         }
@@ -614,7 +615,7 @@ impl App {
                 );
             }
         }
-        if self.tab != 5 && (self.tab != 0 || self.c.Mode < 2) {
+        if !matches!(self.tab, 4 | 5) && (self.tab != 0 || self.c.Mode < 2) {
             if btn(
                 ui,
                 rect(30., 720. + dy, 188., 34.),
@@ -656,7 +657,7 @@ impl App {
     fn settings(&mut self, ui: &mut Ui) {
         if btn(
             ui,
-            rect(316., 172., 154., 33.),
+            rect(357., 172., 154., 33.),
             l(self.c.English, "Горячие клавиши", "Hotkeys"),
             false,
         ) {
@@ -699,10 +700,10 @@ impl App {
         );
         text(
             ui,
-            490.,
+            524.,
             189.,
             tr("Масштаб интерфейса", "Interface scale"),
-            15.,
+            14.,
             MUTED,
         );
         if btn(ui, rect(679., 172., 36., 33.), "−", false) {
@@ -1564,6 +1565,7 @@ mod tests {
         assert_eq!(app.ui_zoom(), 65);
         app.window.maximized = false;
         assert_eq!(app.ui_zoom(), 95);
+        frame(&mut app, vec![], "settings-ru");
         click!(580., 430.);
         assert!(app.c.English);
         frame(&mut app, vec![], "settings");
@@ -1583,7 +1585,16 @@ mod tests {
         frame(&mut app, vec![], "hotkeys-actions");
         click!(263., 401.);
         assert!(app.needs_inputs());
+        click!(700., 322.);
+        app.shortcut(2, Modifiers::NONE);
+        app.input_state(false, 0, 0, |_| false);
         frame(&mut app, vec![], "hotkeys-ru");
+        let was_visible = app.c.Visible;
+        app.input_state(false, 0, 0, |k| k == 2);
+        assert!(!app.held.as_ref().unwrap().Visible);
+        frame(&mut app, vec![], "hotkeys-held");
+        app.input_state(false, 0, 0, |_| false);
+        assert!(app.held.is_none() && app.c.Visible == was_visible);
         click!(320., 273.);
         assert!(!app.global_enabled());
         click!(320., 273.);

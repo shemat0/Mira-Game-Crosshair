@@ -892,9 +892,12 @@ pub fn start(auto: bool, hidden: bool) {
             if id == WM_TIMER && msg.hwnd == h {
                 if v == 5 {
                     let external = GetForegroundWindow() != h || in_tray || IsIconic(h) != 0;
-                    if let Some(name) = app.poll_bindings(external) {
+                    let before = (app.pressed_bindings(), app.c.Visible);
+                    if let Some(name) = app.poll_bindings(external, None) {
                         selected = Some(name);
+                        redraw = true;
                     }
+                    redraw |= before != (app.pressed_bindings(), app.c.Visible);
                     continue;
                 }
                 if v == 4 {
@@ -1017,6 +1020,12 @@ pub fn start(auto: bool, hidden: bool) {
                     if button != 0 {
                         app.shortcut(button, mods);
                         continue;
+                    }
+                }
+                // Process clicks in Mira immediately, even when both edges fall between timer ticks.
+                if polling && matches!(id, WM_RBUTTONDOWN | WM_RBUTTONUP) {
+                    if let Some(name) = app.poll_bindings(false, Some(id == WM_RBUTTONDOWN)) {
+                        selected = Some(name);
                     }
                 }
                 match id {

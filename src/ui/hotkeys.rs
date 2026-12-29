@@ -130,6 +130,7 @@ pub(super) struct Keys {
     settings: Settings,
     pub(super) record: Option<usize>,
     down: u64,
+    wait_release: i32,
     holds: Vec<usize>,
     applied: Option<usize>,
     retry: [Option<std::time::Instant>; 4],
@@ -203,7 +204,8 @@ impl App {
     }
     pub fn needs_inputs(&self) -> bool {
         let s = &self.keys.settings;
-        s.enabled && s.pad != 0
+        self.keys.wait_release != 0
+            || s.enabled && s.pad != 0
             || s.rows
                 .iter()
                 .any(|b| b.action != Action::Off && (b.key != 0 || b.pad != 0))
@@ -266,14 +268,25 @@ impl App {
             return;
         }
         if let Some(b) = self.keys.settings.rows.get_mut(i) {
+            self.keys.wait_release = key;
             b.key = key;
             b.mods = mods;
             self.save_keys();
         }
     }
-    pub fn poll_bindings(&mut self, external: bool) -> Option<String> {
+    pub fn pressed_bindings(&self) -> u64 {
+        self.keys.down
+    }
+    pub fn poll_bindings(&mut self, external: bool, right_event: Option<bool>) -> Option<String> {
         let settings = &self.keys.settings;
-        let down = |k| unsafe { GetAsyncKeyState(k) < 0 };
+        let down = |k| {
+            if k == 2
+                && let Some(pressed) = right_event
+            {
+                return pressed;
+            }
+            unsafe { GetAsyncKeyState(k) < 0 }
+        };
         let mods = down(18) as i32 + 2 * down(17) as i32 + 4 * down(16) as i32;
         let pad = if settings.pad != 0 || settings.rows.iter().any(|r| r.pad != 0) {
             pad_state(&mut self.keys.retry)
@@ -282,7 +295,7 @@ impl App {
         };
         self.input_state(external, mods, pad, down)
     }
-    fn input_state(
+    pub(super) fn input_state(
         &mut self,
         external: bool,
         mods: i32,
@@ -290,13 +303,25 @@ impl App {
         down: impl Fn(i32) -> bool,
     ) -> Option<String> {
         let settings = &self.keys.settings;
+        if self.keys.wait_release != 0 && !down(self.keys.wait_release) {
+            self.keys.wait_release = 0;
+        }
+        if !external && self.keys.applied.is_none() {
+            self.keys.cached = None;
+        }
         let mut mask = 0u64;
         for (i, b) in settings.rows.iter().enumerate() {
             if b.action == Action::Off || (b.action.preset() && b.preset.is_empty()) {
                 continue;
             }
-            if pad & b.pad != 0
-                || b.key != 0
+            // Allow non-primary mouse buttons in Mira without triggering bindings
+            // while typing, selecting menu items or panning the drawing canvas.
+            let in_app =
+                matches!(b.key, 2 | 4..=6) && !(b.key == 2 && self.tab == 0 && self.c.Mode >= 2);
+            if external && pad & b.pad != 0
+                || (external || in_app)
+                    && b.key != self.keys.wait_release
+                    && b.key != 0
                     && down(b.key)
                     && !(settings.enabled && self.c.Vk == b.key && self.c.Mods == mods)
                     && (mods == b.mods
@@ -321,7 +346,7 @@ impl App {
                 self.c.Visible = !self.c.Visible;
             }
         }
-        self.apply_inputs(mask, allowed && external)
+        self.apply_inputs(mask, allowed)
     }
     fn apply_inputs(&mut self, mask: u64, active: bool) -> Option<String> {
         if !active {
@@ -381,6 +406,14 @@ fn select(
 ) {
     let mut child = ui.new_child(UiBuilder::new().max_rect(r));
     child.spacing_mut().interact_size.y = r.height();
+    child.spacing_mut().button_padding = vec2(9., 4.);
+    let w = &mut child.visuals_mut().widgets;
+    w.inactive.weak_bg_fill = TILE;
+    w.inactive.bg_fill = TILE;
+    w.inactive.bg_stroke = Stroke::NONE;
+    w.inactive.corner_radius = CornerRadius::same(6);
+    w.hovered.corner_radius = CornerRadius::same(6);
+    w.active.corner_radius = CornerRadius::same(6);
     ComboBox::from_id_salt(id)
         .width(r.width())
         .truncate()
@@ -422,8 +455,8 @@ impl App {
             52.,
             201.,
             t(
-                "Игровые действия работают вне окна Mira. Нажмите на клавишу для замены. Backspace — очистить, Esc — отменить.",
-                "Gameplay actions work outside Mira. Click a key to rebind it. Backspace clears, Esc cancels.",
+                "ПКМ можно проверить здесь. Нажмите на поле для замены. Backspace — очистить, Esc — отменить.",
+                "Test right-click here. Click a key to rebind it. Backspace clears, Esc cancels.",
             ),
             14.,
             MUTED,
@@ -614,7 +647,7 @@ impl App {
                         } else {
                             &label
                         },
-                        listening,
+                        listening || self.keys.down & (1 << i) != 0,
                     ) {
                         capture = Some(i);
                     }
@@ -770,8 +803,24 @@ mod tests {
         assert!(a.input_state(true, 0, 4096, |_| false).is_none());
         a.input_state(true, 0, 0, |key| key == 2);
         assert!(!a.held.as_ref().unwrap().Visible);
+        a.go(5);
+        a.input_state(false, 0, 0, |key| key == 2);
+        assert!(!a.held.as_ref().unwrap().Visible);
+        a.input_state(false, 0, 0, |_| false);
+        assert!(a.held.is_none());
+        a.input_state(false, 0, 0, |key| key == 2);
+        assert!(!a.held.as_ref().unwrap().Visible);
+        a.input_state(false, 0, 0, |key| key == 1);
+        assert!(a.held.is_none());
+        a.input_state(false, 0, 0, |_| false);
+        a.capture = true;
+        a.keys.record = Some(0);
+        a.shortcut(2, Modifiers::NONE);
         a.input_state(false, 0, 0, |key| key == 2);
         assert!(a.held.is_none());
+        a.input_state(false, 0, 0, |_| false);
+        a.input_state(false, 0, 0, |key| key == 2);
+        assert!(!a.held.as_ref().unwrap().Visible);
         a.input_state(true, 0, 0, |_| false);
         a.keys.settings.rows[0].action = Action::Show;
         a.c.Visible = false;
